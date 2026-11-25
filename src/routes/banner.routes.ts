@@ -9,7 +9,8 @@ import {
   reorderBannersCtrl,
 } from '../controllers/banner.controller';
 import { validateBody } from '../middlewares/validate';
-import { requireAuth, requireRole } from '../middlewares/auth';
+import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import {
   createBannerSchema,
   updateBannerSchema,
@@ -18,7 +19,7 @@ import {
 } from '../schemas/cms.schemas';
 
 const router = Router();
-const admin = [requireAuth, requireRole('admin')] as const;
+const admin = [requireAuth, requirePermission('content:manage')] as const;
 
 // NOTE: /reorder is placed BEFORE /:id so Express doesn't treat
 // "reorder" as an id param.

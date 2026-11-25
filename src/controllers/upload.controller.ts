@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { UploadCategory } from '../middlewares/upload';
+import { can } from '../middlewares/permissions';
 import { recordUpload, deleteMediaAsset } from '../services/mediaAsset.service';
 
 const requireFile = (req: Request): Express.Multer.File => {
@@ -32,6 +33,9 @@ export const deleteUploadCtrl = asyncHandler(async (req: Request, res: Response)
   if (!id || !/^[a-f\d]{24}$/i.test(id)) {
     throw new AppError('Valid media asset id required', 400);
   }
-  await deleteMediaAsset(id);
+  // Catalog images belong to catalog managers; everything else to content managers.
+  await deleteMediaAsset(id, (category) =>
+    can(req, category === 'product' ? 'catalog:manage' : 'content:manage')
+  );
   res.json({ success: true, message: 'Upload deleted' });
 });

@@ -1,6 +1,9 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
+import { can } from '../middlewares/permissions';
 import { AppError } from '../utils/AppError';
+import { uploadedFiles, safeDeleteUpload } from '../middlewares/upload';
+import { recordUpload, deleteUploadByUrl } from '../services/mediaAsset.service';
 import {
   createProduct as createProductSvc,
   listProducts,
@@ -10,6 +13,7 @@ import {
   restoreProduct,
   permanentDeleteProduct,
   addProductImage,
+  addProductImages,
   removeProductImage,
   setProductThumbnail,
   ListProductQuery,
@@ -61,7 +65,8 @@ const parseListQuery = (q: Request['query']): ListProductQuery => ({
   includeDeleted: asBool(q.includeDeleted),
 });
 
-const isAdmin = (req: Request): boolean => req.user?.role === 'admin';
+/** Staff who manage the catalog also see drafts and deleted items. */
+const isAdmin = (req: Request): boolean => can(req, 'catalog:manage');
 
 export const createProduct = asyncHandler(async (req: Request, res: Response) => {
   const product = await createProductSvc(req.body, req.user?.id);
@@ -120,11 +125,42 @@ export const restore = asyncHandler(async (req: Request, res: Response) => {
   res.json({ success: true, message: 'Product restored', data: product });
 });
 
+/**
+ * JSON body { url, alt?, order? } adds one image by URL.
+ * multipart/form-data with "file" or "files" (up to 10) uploads from the device;
+ * an optional "alt" text field applies to every uploaded image.
+ */
 export const addImage = asyncHandler(async (req: Request, res: Response) => {
+  const files = uploadedFiles(req);
   const id = asString(req.params.id);
-  if (!id) throw new AppError('Product id required', 400);
-  const product = await addProductImage(id, req.body);
-  res.status(201).json({ success: true, message: 'Image added', data: product });
+  try {
+    if (!id) throw new AppError('Product id required', 400);
+    if (!files.length) {
+      if (req.is('multipart/form-data')) {
+        throw new AppError('No image uploaded (use field "file" or "files")', 400);
+      }
+      const product = await addProductImage(id, req.body);
+      res.status(201).json({ success: true, message: 'Image added', data: product });
+      return;
+    }
+    const alt = asString(req.body?.alt)?.slice(0, 250);
+    const assets = await Promise.all(files.map((f) => recordUpload(f, 'product', req.user?.id)));
+    try {
+      const product = await addProductImages(id, assets.map((a) => ({ url: a.url, ...(alt ? { alt } : {}) })));
+      res.status(201).json({
+        success: true,
+        message: files.length === 1 ? 'Image uploaded' : `${files.length} images uploaded`,
+        data: product,
+      });
+    } catch (err) {
+      await Promise.all(assets.map((a) => deleteUploadByUrl(a.url)));
+      throw err;
+    }
+  } catch (err) {
+    // Files saved by multer but never recorded (bad id, missing product…).
+    await Promise.all(files.map((f) => safeDeleteUpload(`product/${f.filename}`).catch(() => false)));
+    throw err;
+  }
 });
 
 export const removeImage = asyncHandler(async (req: Request, res: Response) => {

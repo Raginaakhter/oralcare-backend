@@ -1,9 +1,17 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
 export type TextAlignment = 'left' | 'center' | 'right';
+/** Where a banner shows: the home hero slider, or the promo cards under it. */
+export const BANNER_PLACEMENTS = ['hero', 'promo'] as const;
+export type BannerPlacement = (typeof BANNER_PLACEMENTS)[number];
 
 export interface IBanner extends Document {
   _id: Types.ObjectId;
+  placement: BannerPlacement;
+  /** Small corner badge on promo cards, e.g. "UP TO 30% OFF". */
+  badgeText?: string;
+  /** Colour theme name used by the storefront (e.g. emerald, blue). */
+  accent?: string;
   title: string;
   subtitle?: string;
   description?: string;
@@ -33,6 +41,9 @@ export interface IBanner extends Document {
 
 const bannerSchema = new Schema<IBanner>(
   {
+    placement: { type: String, enum: BANNER_PLACEMENTS, default: 'hero', index: true },
+    badgeText: { type: String, trim: true, maxlength: 60 },
+    accent: { type: String, trim: true, maxlength: 40 },
     title: { type: String, required: true, trim: true, maxlength: 250 },
     subtitle: { type: String, trim: true, maxlength: 250 },
     description: { type: String, trim: true, maxlength: 2000 },

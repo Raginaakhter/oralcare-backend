@@ -28,9 +28,27 @@ export const recordUpload = async (
   });
 };
 
-export const deleteMediaAsset = async (id: string): Promise<void> => {
+export const deleteMediaAsset = async (
+  id: string,
+  mayDelete: (category: MediaCategory) => boolean = () => true
+): Promise<void> => {
   const asset = await MediaAsset.findById(id);
   if (!asset) throw new AppError('Media asset not found', 404);
+  if (!mayDelete(asset.category)) throw new AppError('Forbidden', 403);
   await safeDeleteUpload(asset.path);
   await asset.deleteOne();
+};
+
+/**
+ * Deletes the uploaded file behind a URL such as /uploads/product/x.jpg (or
+ * https://api.host/uploads/product/x.jpg). URLs that aren't our uploads are ignored.
+ */
+export const deleteUploadByUrl = async (url: string | undefined): Promise<boolean> => {
+  const m = url?.match(/\/uploads\/([a-z]+\/[\w.-]+)$/i);
+  if (!m) return false;
+  const asset = await MediaAsset.findOne({ path: m[1] });
+  if (!asset) return false;
+  await safeDeleteUpload(asset.path);
+  await asset.deleteOne();
+  return true;
 };

@@ -19,7 +19,8 @@ import {
   deletePaymentLogo,
 } from '../controllers/footer.controller';
 import { validateBody } from '../middlewares/validate';
-import { requireAuth, requireRole } from '../middlewares/auth';
+import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import {
   updateFooterSettingsSchema,
   createFooterSectionSchema,
@@ -32,7 +33,7 @@ import {
 } from '../schemas/cms.schemas';
 
 const router = Router();
-const admin = [requireAuth, requireRole('admin')] as const;
+const admin = [requireAuth, requirePermission('content:manage')] as const;
 
 // Settings
 router.get('/', ...admin, getFooterSettings);

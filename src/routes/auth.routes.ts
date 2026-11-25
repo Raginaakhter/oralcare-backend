@@ -8,6 +8,9 @@ import {
   me,
   verifyEmail,
   resendVerificationEmail,
+  forgotPassword,
+  verifyResetOtp,
+  resetPassword,
 } from '../controllers/auth.controller';
 import { validateBody } from '../middlewares/validate';
 import { requireAuth } from '../middlewares/auth';
@@ -16,12 +19,17 @@ import {
   registerLimiter,
   refreshLimiter,
   emailVerificationLimiter,
+  forgotPasswordLimiter,
+  resetOtpLimiter,
 } from '../middlewares/rateLimit';
 import {
   registerSchema,
   loginSchema,
   verifyEmailSchema,
   resendVerificationSchema,
+  forgotPasswordSchema,
+  verifyResetOtpSchema,
+  resetPasswordSchema,
 } from '../schemas/auth.schemas';
 
 const router = Router();
@@ -44,5 +52,10 @@ router.post(
   validateBody(resendVerificationSchema),
   resendVerificationEmail
 );
+
+// Password reset via 6-digit email code
+router.post('/forgot-password', forgotPasswordLimiter, validateBody(forgotPasswordSchema), forgotPassword);
+router.post('/verify-reset-otp', resetOtpLimiter, validateBody(verifyResetOtpSchema), verifyResetOtp);
+router.post('/reset-password', resetOtpLimiter, validateBody(resetPasswordSchema), resetPassword);
 
 export default router;

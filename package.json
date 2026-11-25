@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "seed:admin": "tsx scripts/seedAdmin.ts",
-    "ai:demo": "tsx scripts/claudeApiDemo.ts"
+    "ai:demo": "tsx scripts/claudeApiDemo.ts",
+    "seed:catalog": "tsx scripts/seedCatalog.ts",
+    "seed:content": "tsx scripts/seedContent.ts"
   },
   "keywords": [
     "nodejs",
@@ -35,6 +37,7 @@
     "mongoose": "^8.9.5",
     "morgan": "^1.10.0",
     "multer": "^2.5.0",
+    "swagger-ui-express": "^5.0.1",
     "uuid": "^14.0.3",
     "zod": "^4.6.7"
   },
@@ -48,6 +51,7 @@
     "@types/multer": "^2.3.0",
     "@types/node": "^22.10.7",
     "@types/supertest": "^7.2.1",
+    "@types/swagger-ui-express": "^4.1.8",
     "@types/uuid": "^10.0.0",
     "supertest": "^7.3.2",
     "tsx": "^4.19.2",

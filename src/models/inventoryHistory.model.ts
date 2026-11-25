@@ -6,11 +6,14 @@ export type InventoryAdjustmentType =
   | 'return'
   | 'adjustment'
   | 'damage'
-  | 'audit';
+  | 'audit'
+  | 'cancellation';
 
 export interface IInventoryHistory extends Document {
   _id: Types.ObjectId;
   productId: Types.ObjectId;
+  variationId?: Types.ObjectId | null;
+  orderId?: Types.ObjectId | null;
   previousQuantity: number;
   change: number;
   newQuantity: number;
@@ -29,12 +32,14 @@ const inventoryHistorySchema = new Schema<IInventoryHistory>(
       required: true,
       index: true,
     },
+    variationId: { type: Schema.Types.ObjectId, default: null },
+    orderId: { type: Schema.Types.ObjectId, ref: 'Order', default: null, index: true },
     previousQuantity: { type: Number, required: true },
     change: { type: Number, required: true },
     newQuantity: { type: Number, required: true },
     type: {
       type: String,
-      enum: ['restock', 'sale', 'return', 'adjustment', 'damage', 'audit'],
+      enum: ['restock', 'sale', 'return', 'adjustment', 'damage', 'audit', 'cancellation'],
       required: true,
       default: 'adjustment',
     },

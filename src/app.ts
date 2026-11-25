@@ -8,12 +8,22 @@ import { notFound } from './middlewares/notFound';
 import { errorHandler } from './middlewares/errorHandler';
 import { ENV, isProd, isTest } from './config/env';
 import { uploadRoot } from './middlewares/upload';
+import { AppError } from './utils/AppError';
 
 const app: Application = express();
 
-const allowedOrigins = Array.from(
-  new Set([ENV.CLIENT_URL, 'http://localhost:3000'].filter(Boolean))
+const allowedOrigins = new Set(
+  [ENV.CLIENT_URL, ...ENV.CORS_ORIGINS, 'http://localhost:3000']
+    .filter(Boolean)
+    .map((o) => o.replace(/\/+$/, ''))
 );
+
+// In development, also accept the frontend opened via 127.0.0.1 or a LAN IP (e.g. a phone).
+const DEV_LOCAL_ORIGIN =
+  /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/;
+
+const isAllowedOrigin = (origin: string): boolean =>
+  allowedOrigins.has(origin) || (!isProd && DEV_LOCAL_ORIGIN.test(origin));
 
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
@@ -21,11 +31,16 @@ app.use(helmet());
 app.use(
   cors({
     origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
+      if (!origin || isAllowedOrigin(origin)) {
         callback(null, true);
         return;
       }
-      callback(new Error(`CORS: origin not allowed: ${origin}`));
+      callback(
+        new AppError(
+          `CORS: origin not allowed: ${origin}. Add it to CORS_ORIGINS in the backend .env.`,
+          403
+        )
+      );
     },
     credentials: true,
   })

@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import multer, { FileFilterCallback } from 'multer';
-import { Request } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../utils/AppError';
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -24,7 +24,7 @@ const EXT_BY_MIME: Record<string, string> = {
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
 const UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads');
-const CATEGORIES = ['banner', 'footer', 'product'] as const;
+const CATEGORIES = ['banner', 'footer', 'product', 'return', 'content'] as const;
 export type UploadCategory = (typeof CATEGORIES)[number];
 
 for (const c of CATEGORIES) {
@@ -72,12 +72,39 @@ const fileFilter = (
   cb(null, true);
 };
 
-export const makeUploader = (category: UploadCategory) =>
+export const makeUploader = (category: UploadCategory, maxFiles = 1) =>
   multer({
     storage: buildStorage(category),
-    limits: { fileSize: MAX_FILE_SIZE, files: 1 },
+    limits: { fileSize: MAX_FILE_SIZE, files: maxFiles },
     fileFilter,
   });
+
+/** Runs a multer middleware and turns its errors into 400 AppErrors. */
+export const handleMulter =
+  (uploader: (req: Request, res: Response, cb: (err?: unknown) => void) => void) =>
+  (req: Request, res: Response, next: NextFunction): void => {
+    uploader(req, res, (err?: unknown) => {
+      if (!err) return next();
+      if (err instanceof multer.MulterError) {
+        const message =
+          err.code === 'LIMIT_FILE_SIZE'
+            ? 'File too large (max 5MB)'
+            : err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE'
+              ? `Too many files or unexpected field "${err.field ?? ''}"`
+              : err.message;
+        return next(new AppError(message, 400));
+      }
+      if (err instanceof AppError) return next(err);
+      next(new AppError('Upload failed', 400));
+    });
+  };
+
+/** Files multer saved for this request, whatever field they came in on. */
+export const uploadedFiles = (req: Request): Express.Multer.File[] => {
+  const f = req.files;
+  if (!f) return req.file ? [req.file] : [];
+  return Array.isArray(f) ? f : Object.values(f).flat();
+};
 
 export const buildPublicUrl = (
   category: UploadCategory,

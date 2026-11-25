@@ -7,13 +7,14 @@ import {
   removeBrand,
 } from '../controllers/brand.controller';
 import { validateBody } from '../middlewares/validate';
-import { requireAuth, requireRole } from '../middlewares/auth';
+import { requireAuth } from '../middlewares/auth';
+import { requirePermission } from '../middlewares/permissions';
 import { optionalAuth } from '../middlewares/optionalAuth';
 import { createBrandSchema, updateBrandSchema } from '../schemas/product.schemas';
 
 const router = Router();
 
-const admin = [requireAuth, requireRole('admin')] as const;
+const admin = [requireAuth, requirePermission('catalog:manage')] as const;
 
 router.get('/', optionalAuth, getBrands);
 router.get('/:idOrSlug', optionalAuth, getBrand);

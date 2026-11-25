@@ -8,6 +8,16 @@ import { Product } from '../src/models/product.model';
 import { Category } from '../src/models/category.model';
 import { Brand } from '../src/models/brand.model';
 import { InventoryHistory } from '../src/models/inventoryHistory.model';
+import { MediaAsset } from '../src/models/mediaAsset.model';
+import { uploadRoot } from '../src/middlewares/upload';
+import fs from 'fs';
+import path from 'path';
+
+// 1x1 transparent PNG
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64'
+);
 import {
   seedAdmin,
   seedCustomer,
@@ -525,6 +535,90 @@ describe('Image Management', () => {
       .set('Authorization', `Bearer ${admin.accessToken}`)
       .send({ url: 'not-a-url' });
     expect(bad.status).toBe(400);
+  });
+
+  it('uploads images straight from the device and cleans up files', async () => {
+    const admin = await seedAdmin();
+    const auth = { Authorization: `Bearer ${admin.accessToken}` };
+    const cat = await createCategoryHelper(app, admin.accessToken);
+    const created = await request(app).post('/api/v1/products').set(auth).send(buildProductPayload(cat.id));
+    const id = created.body.data._id;
+
+    const multi = await request(app)
+      .post(`/api/v1/products/${id}/images`)
+      .set(auth)
+      .field('alt', 'Front view')
+      .attach('files', PNG, 'front.png')
+      .attach('files', PNG, 'back.png');
+    expect(multi.status).toBe(201);
+    expect(multi.body.message).toBe('2 images uploaded');
+    const images = multi.body.data.images as Array<{ _id: string; url: string; alt: string }>;
+    expect(images).toHaveLength(2);
+    expect(images[0].url).toMatch(/^\/uploads\/product\/.+\.png$/);
+    expect(images[0].alt).toBe('Front view');
+    const fileOnDisk = path.join(uploadRoot, images[0].url.replace('/uploads/', ''));
+    expect(fs.existsSync(fileOnDisk)).toBe(true);
+
+    const single = await request(app).post(`/api/v1/products/${id}/images`).set(auth).attach('file', PNG, 'side.png');
+    expect(single.status).toBe(201);
+    expect(single.body.data.images).toHaveLength(3);
+
+    // Removing an uploaded image deletes the file and its media record.
+    const rm = await request(app).delete(`/api/v1/products/${id}/images/${images[0]._id}`).set(auth);
+    expect(rm.status).toBe(200);
+    expect(fs.existsSync(fileOnDisk)).toBe(false);
+    expect(await MediaAsset.exists({ url: images[0].url })).toBeNull();
+
+    // Uploaded paths are accepted wherever product images are set.
+    const thumb = await request(app).patch(`/api/v1/products/${id}/thumbnail`).set(auth).send({ thumbnail: images[1].url });
+    expect(thumb.status).toBe(200);
+
+    // Rejections leave no stray files behind.
+    const before = fs.readdirSync(path.join(uploadRoot, 'product')).length;
+    const notImage = await request(app)
+      .post(`/api/v1/products/${id}/images`)
+      .set(auth)
+      .attach('file', Buffer.from('plain text'), { filename: 'x.txt', contentType: 'text/plain' });
+    expect(notImage.status).toBe(400);
+    const missing = await request(app)
+      .post('/api/v1/products/674000000000000000000000/images')
+      .set(auth)
+      .attach('file', PNG, 'ghost.png');
+    expect(missing.status).toBe(404);
+    const empty = await request(app).post(`/api/v1/products/${id}/images`).set(auth).field('alt', 'nothing');
+    expect(empty.status).toBe(400);
+    expect(fs.readdirSync(path.join(uploadRoot, 'product')).length).toBe(before);
+
+    const customer = await seedCustomer();
+    const forbidden = await request(app)
+      .post(`/api/v1/products/${id}/images`)
+      .set('Authorization', `Bearer ${customer.accessToken}`)
+      .attach('file', PNG, 'x.png');
+    expect(forbidden.status).toBe(403);
+
+    // Dropping images through a normal product update also removes their files.
+    const left = thumb.body.data.images as Array<{ url: string }>;
+    const leftFiles = left.map((i) => path.join(uploadRoot, i.url.replace('/uploads/', '')));
+    expect(leftFiles.every((f) => fs.existsSync(f))).toBe(true);
+    const cleared = await request(app).put(`/api/v1/products/${id}`).set(auth).send({ images: [], thumbnail: 'https://cdn.example.com/t.jpg' });
+    expect(cleared.status).toBe(200);
+    expect(leftFiles.some((f) => fs.existsSync(f))).toBe(false);
+  });
+
+  it('uploads a catalog image before the product exists', async () => {
+    const admin = await seedAdmin();
+    const up = await request(app)
+      .post('/api/v1/admin/uploads/product')
+      .set('Authorization', `Bearer ${admin.accessToken}`)
+      .attach('file', PNG, 'new.png');
+    expect(up.status).toBe(201);
+    expect(up.body.data.url).toMatch(/^\/uploads\/product\//);
+    expect(up.body.data.category).toBe('product');
+
+    const del = await request(app)
+      .delete(`/api/v1/admin/uploads/${up.body.data.id}`)
+      .set('Authorization', `Bearer ${admin.accessToken}`);
+    expect(del.status).toBe(200);
   });
 });
 

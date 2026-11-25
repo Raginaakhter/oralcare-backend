@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
+import { can } from '../middlewares/permissions';
 import { AppError } from '../utils/AppError';
 import {
   createCategory as createCategorySvc,
@@ -25,7 +26,8 @@ const asPositiveInt = (v: unknown, fallback: number): number => {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 };
 
-const isAdmin = (req: Request): boolean => req.user?.role === 'admin';
+/** Staff who manage the catalog also see drafts and deleted items. */
+const isAdmin = (req: Request): boolean => can(req, 'catalog:manage');
 
 export const createCategory = asyncHandler(async (req: Request, res: Response) => {
   const category = await createCategorySvc(req.body);

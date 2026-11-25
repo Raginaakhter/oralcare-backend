@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type MediaCategory = 'banner' | 'footer' | 'product' | 'other';
+export type MediaCategory = 'banner' | 'footer' | 'product' | 'return' | 'content' | 'other';
 
 export interface IMediaAsset extends Document {
   _id: Types.ObjectId;
@@ -24,7 +24,7 @@ const mediaAssetSchema = new Schema<IMediaAsset>(
     size: { type: Number, required: true, min: 0 },
     category: {
       type: String,
-      enum: ['banner', 'footer', 'product', 'other'],
+      enum: ['banner', 'footer', 'product', 'return', 'content', 'other'],
       default: 'other',
       index: true,
     },

@@ -1,10 +1,12 @@
 import { FilterQuery, Types } from 'mongoose';
 import { Product, IProduct } from '../models/product.model';
 import { Category } from '../models/category.model';
+import { Order } from '../models/order.model';
 import { Brand } from '../models/brand.model';
 import { AppError } from '../utils/AppError';
 import { uniqueSlug } from '../utils/slug';
 import { escapeRegex } from '../utils/escapeRegex';
+import { deleteUploadByUrl } from './mediaAsset.service';
 import {
   CreateProductInput,
   UpdateProductInput,
@@ -248,6 +250,7 @@ export const updateProduct = async (
     );
   }
 
+  const imagesBefore = imageUrlsOf(product);
   Object.assign(product, input);
   if (input.specifications) {
     product.specifications = new Map(Object.entries(input.specifications));
@@ -255,6 +258,7 @@ export const updateProduct = async (
   if (actorId) product.updatedBy = new Types.ObjectId(actorId);
 
   await product.save();
+  await deleteUnusedUploads(imagesBefore);
   return product;
 };
 
@@ -277,24 +281,61 @@ export const restoreProduct = async (id: string): Promise<IProduct> => {
 };
 
 export const permanentDeleteProduct = async (id: string): Promise<void> => {
-  const res = await Product.deleteOne({ _id: id });
-  if (res.deletedCount === 0) throw new AppError('Product not found', 404);
+  const product = await Product.findById(id);
+  if (!product) throw new AppError('Product not found', 404);
+  const images = imageUrlsOf(product);
+  await product.deleteOne();
+  await deleteUnusedUploads(images);
 };
 
-export const addProductImage = async (
+const MAX_PRODUCT_IMAGES = 20;
+
+/** Appends one or more images (URLs or uploaded /uploads/product/... paths). */
+export const addProductImages = async (
   id: string,
-  image: AddProductImageInput
+  images: AddProductImageInput[]
 ): Promise<IProduct> => {
   const product = await Product.findOne({ _id: id, isDeleted: false });
   if (!product) throw new AppError('Product not found', 404);
-  product.images.push({
-    url: image.url,
-    alt: image.alt,
-    order: image.order ?? product.images.length,
-  });
+  if (product.images.length + images.length > MAX_PRODUCT_IMAGES) {
+    throw new AppError(`A product can have at most ${MAX_PRODUCT_IMAGES} images`, 400);
+  }
+  for (const image of images) {
+    product.images.push({
+      url: image.url,
+      alt: image.alt,
+      order: image.order ?? product.images.length,
+    });
+  }
   await product.save();
   return product;
 };
+
+export const addProductImage = (id: string, image: AddProductImageInput): Promise<IProduct> =>
+  addProductImages(id, [image]);
+
+/** True when any product, or any past order's line-item snapshot, still points at the URL. */
+const imageInUse = async (url: string): Promise<boolean> => {
+  const [onProduct, onOrder] = await Promise.all([
+    Product.exists({ $or: [{ 'images.url': url }, { thumbnail: url }, { 'variations.image': url }] }),
+    Order.exists({ 'items.thumbnail': url }),
+  ]);
+  return onProduct !== null || onOrder !== null;
+};
+
+function imageUrlsOf(p: IProduct): string[] {
+  return [...p.images.map((i) => i.url), p.thumbnail, ...p.variations.map((v) => v.image)].filter(
+    (u): u is string => !!u
+  );
+}
+
+/** Removes uploaded files (only /uploads/... ones) that no product uses any more. */
+async function deleteUnusedUploads(urls: string[]): Promise<void> {
+  for (const url of new Set(urls)) {
+    if (!/\/uploads\//.test(url) || (await imageInUse(url))) continue;
+    await deleteUploadByUrl(url).catch(() => false);
+  }
+}
 
 export const removeProductImage = async (
   id: string,
@@ -303,14 +344,14 @@ export const removeProductImage = async (
   const product = await Product.findOne({ _id: id, isDeleted: false });
   if (!product) throw new AppError('Product not found', 404);
 
-  const before = product.images.length;
-  product.images = product.images.filter(
-    (img) => img._id?.toString() !== imageId
-  );
-  if (product.images.length === before) {
-    throw new AppError('Image not found on product', 404);
-  }
+  const removed = product.images.find((img) => img._id?.toString() === imageId);
+  if (!removed) throw new AppError('Image not found on product', 404);
+  product.images = product.images.filter((img) => img._id?.toString() !== imageId);
+  if (product.thumbnail === removed.url) product.thumbnail = undefined;
   await product.save();
+
+  // Delete the uploaded file too, unless something else still uses it.
+  await deleteUnusedUploads([removed.url]);
   return product;
 };
 

@@ -1,5 +1,5 @@
 import request from 'supertest';
-import type { Express } from 'express';
+import type { Application } from 'express';
 import { hashPassword } from '../src/utils/password';
 import { User } from '../src/models/user.model';
 import { signAccessToken } from '../src/utils/tokens';
@@ -32,7 +32,7 @@ export const seedCustomer = async (): Promise<{
 };
 
 export const createCategoryHelper = async (
-  app: Express,
+  app: Application,
   token: string,
   overrides: Record<string, unknown> = {}
 ): Promise<{ id: string; slug: string }> => {
@@ -48,7 +48,7 @@ export const createCategoryHelper = async (
 };
 
 export const createBrandHelper = async (
-  app: Express,
+  app: Application,
   token: string,
   overrides: Record<string, unknown> = {}
 ): Promise<{ id: string; slug: string }> => {

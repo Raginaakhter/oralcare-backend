@@ -1,6 +1,10 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type UserRole = 'user' | 'admin';
+/**
+ * A role key: "admin", "user" (customer), a built-in staff role such as
+ * "manager" / "sales", or a custom role created by an admin (see Role model).
+ */
+export type UserRole = string;
 
 export interface IUser extends Document {
   _id: Types.ObjectId;
@@ -25,7 +29,8 @@ const userSchema = new Schema<IUser>(
       index: true,
     },
     password: { type: String, required: true, select: false },
-    role: { type: String, enum: ['user', 'admin'], default: 'user' },
+    // Validated against built-in + custom roles in role.service when assigned.
+    role: { type: String, default: 'user', trim: true, lowercase: true, index: true },
     isEmailVerified: { type: Boolean, default: false },
   },
   {

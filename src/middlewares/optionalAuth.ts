@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { User } from '../models/user.model';
 import { verifyAccessToken } from '../utils/tokens';
+import { getRolePermissions } from '../services/role.service';
 
 // Best-effort auth: if a valid Bearer token is present, attach req.user.
 // Never throws — downstream handlers decide what to do without req.user.
@@ -22,6 +23,7 @@ export const optionalAuth = async (
       req.user = {
         id: user._id.toString(),
         role: user.role,
+        permissions: await getRolePermissions(user.role),
         jti: payload.jti,
       };
     }

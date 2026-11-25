@@ -1,5 +1,5 @@
 import request from 'supertest';
-import type { Express } from 'express';
+import type { Application } from 'express';
 import { REFRESH_COOKIE_NAME } from '../src/utils/cookie';
 
 export const TEST_USER = {
@@ -14,7 +14,7 @@ export interface RegisterResult {
 }
 
 export const registerUser = async (
-  app: Express,
+  app: Application,
   overrides: Partial<typeof TEST_USER> = {}
 ): Promise<RegisterResult> => {
   const payload = { ...TEST_USER, ...overrides };
@@ -49,7 +49,7 @@ export const parseRefreshToken = (cookie: string): string => {
 };
 
 export const loginUser = async (
-  app: Express,
+  app: Application,
   email = TEST_USER.email,
   password = TEST_USER.password
 ): Promise<LoginResult> => {

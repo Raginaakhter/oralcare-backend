@@ -1,5 +1,5 @@
 import { FilterQuery, Types } from 'mongoose';
-import { Banner, IBanner } from '../models/banner.model';
+import { Banner, IBanner, BannerPlacement } from '../models/banner.model';
 import { AppError } from '../utils/AppError';
 import { bannerCache } from '../utils/cache';
 import {
@@ -10,6 +10,10 @@ import {
 } from '../schemas/cms.schemas';
 
 const invalidate = (): void => bannerCache.invalidate();
+
+/** Banners created before placements existed have no field and count as hero. */
+const placementFilter = (placement: BannerPlacement): FilterQuery<IBanner> =>
+  placement === 'hero' ? { placement: { $in: ['hero', null] } } : { placement };
 
 const assertDateOrder = (
   start: Date | null | undefined,
@@ -34,6 +38,7 @@ export const createBanner = async (
 };
 
 export interface ListBannerQuery {
+  placement?: BannerPlacement;
   search?: string;
   isActive?: boolean;
   isPublished?: boolean;
@@ -52,7 +57,7 @@ export const listBanners = async (
 }> => {
   const page = Math.max(1, Math.floor(query.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
-  const filter: FilterQuery<IBanner> = {};
+  const filter: FilterQuery<IBanner> = query.placement ? placementFilter(query.placement) : {};
   if (typeof query.isActive === 'boolean') filter.isActive = query.isActive;
   if (typeof query.isPublished === 'boolean')
     filter.isPublished = query.isPublished;
@@ -156,11 +161,14 @@ const activePublicFilter = (now = new Date()): FilterQuery<IBanner> => ({
   ],
 });
 
-export const listActiveBanners = async (): Promise<IBanner[]> => {
-  const cached = bannerCache.get('active');
+export const listActiveBanners = async (
+  placement: BannerPlacement = 'hero'
+): Promise<IBanner[]> => {
+  const key = `active:${placement}`;
+  const cached = bannerCache.get(key);
   if (cached) return cached as IBanner[];
-  const banners = await Banner.find(activePublicFilter())
+  const banners = await Banner.find({ ...activePublicFilter(), ...placementFilter(placement) })
     .sort({ displayOrder: 1, createdAt: -1 });
-  bannerCache.set('active', banners);
+  bannerCache.set(key, banners);
   return banners;
 };

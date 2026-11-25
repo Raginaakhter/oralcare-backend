@@ -3,10 +3,14 @@ import { JsonWebTokenError, TokenExpiredError } from 'jsonwebtoken';
 import { User, UserRole } from '../models/user.model';
 import { verifyAccessToken, AccessTokenPayload } from '../utils/tokens';
 import { AppError } from '../utils/AppError';
+import { getRolePermissions } from '../services/role.service';
+import type { Permission } from '../config/permissions.config';
 
 export interface AuthenticatedUser {
   id: string;
   role: UserRole;
+  /** Resolved from the user's current role on every request. */
+  permissions: Permission[];
   jti: string;
 }
 
@@ -55,6 +59,7 @@ export const requireAuth = async (
     req.user = {
       id: user._id.toString(),
       role: user.role,
+      permissions: await getRolePermissions(user.role),
       jti: payload.jti,
     };
     next();
@@ -62,13 +67,3 @@ export const requireAuth = async (
     next(err);
   }
 };
-
-export const requireRole =
-  (...allowed: UserRole[]) =>
-  (req: Request, _res: Response, next: NextFunction): void => {
-    if (!req.user) return next(new AppError('Authentication required', 401));
-    if (!allowed.includes(req.user.role)) {
-      return next(new AppError('Forbidden: insufficient privileges', 403));
-    }
-    next();
-  };

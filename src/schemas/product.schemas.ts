@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { imageRef } from './shared.schemas';
 
 const objectIdRegex = /^[a-f\d]{24}$/i;
 const objectId = z
@@ -6,7 +7,7 @@ const objectId = z
   .regex(objectIdRegex, 'Must be a valid ObjectId');
 
 const imageSchema = z.object({
-  url: z.string().url().max(2048),
+  url: imageRef,
   alt: z.string().max(250).optional(),
   order: z.number().int().min(0).optional(),
 });
@@ -16,7 +17,7 @@ const variationSchema = z.object({
   attributes: z.record(z.string(), z.string().max(100)),
   price: z.number().min(0).optional(),
   stockQuantity: z.number().int().min(0).optional(),
-  image: z.string().url().max(2048).optional(),
+  image: imageRef.optional(),
 });
 
 const dimensionsSchema = z.object({
@@ -47,7 +48,7 @@ export const createProductSchema = z
     subCategory: objectId.optional(),
     brand: objectId.optional(),
     images: z.array(imageSchema).max(20).default([]),
-    thumbnail: z.string().url().max(2048).optional(),
+    thumbnail: imageRef.optional(),
     productType: z.enum(['simple', 'variable']).default('simple'),
     variations: z.array(variationSchema).max(50).default([]),
     weight: z.number().min(0).optional(),
@@ -88,7 +89,7 @@ export const updateProductSchema = z
     subCategory: objectId.nullable().optional(),
     brand: objectId.nullable().optional(),
     images: z.array(imageSchema).max(20).optional(),
-    thumbnail: z.string().url().max(2048).optional(),
+    thumbnail: imageRef.optional(),
     productType: z.enum(['simple', 'variable']).optional(),
     variations: z.array(variationSchema).max(50).optional(),
     weight: z.number().min(0).optional(),
@@ -110,7 +111,7 @@ export const updateProductSchema = z
 export const addProductImageSchema = imageSchema;
 
 export const setThumbnailSchema = z.object({
-  thumbnail: z.string().url().max(2048),
+  thumbnail: imageRef,
 });
 
 export const stockUpdateSchema = z.object({
@@ -130,7 +131,7 @@ export const createCategorySchema = z.object({
     .max(120)
     .optional(),
   description: z.string().max(2000).optional(),
-  image: z.string().url().max(2048).optional(),
+  image: imageRef.optional(),
   parentCategory: objectId.nullable().optional(),
   isActive: z.boolean().default(true),
 });
@@ -145,7 +146,7 @@ export const updateCategorySchema = z
       .max(120)
       .optional(),
     description: z.string().max(2000).optional(),
-    image: z.string().url().max(2048).optional(),
+    image: imageRef.optional(),
     parentCategory: objectId.nullable().optional(),
     isActive: z.boolean().optional(),
   })
@@ -161,7 +162,7 @@ export const createBrandSchema = z.object({
     .regex(/^[a-z0-9-]+$/i)
     .max(120)
     .optional(),
-  logo: z.string().url().max(2048).optional(),
+  logo: imageRef.optional(),
   description: z.string().max(2000).optional(),
   isActive: z.boolean().default(true),
 });
@@ -175,7 +176,7 @@ export const updateBrandSchema = z
       .regex(/^[a-z0-9-]+$/i)
       .max(120)
       .optional(),
-    logo: z.string().url().max(2048).optional(),
+    logo: imageRef.optional(),
     description: z.string().max(2000).optional(),
     isActive: z.boolean().optional(),
   })

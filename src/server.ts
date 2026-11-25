@@ -2,11 +2,25 @@ import type { Server } from 'http';
 import app from './app';
 import { connectDB, disconnectDB } from './config/db';
 import { ENV } from './config/env';
+import { expireUnpaidOnlineOrders } from './services/orderStatus.service';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
+let expiryTimer: NodeJS.Timeout | undefined;
+
+/** Periodically fails unpaid online orders so their reserved stock is released. */
+const startUnpaidOrderExpiry = (): void => {
+  const run = () =>
+    expireUnpaidOnlineOrders(ENV.ONLINE_PAYMENT_TIMEOUT_MIN)
+      .then((n) => n && console.log(`⏳ Expired ${n} unpaid online order(s)`))
+      .catch((err) => console.error('Unpaid order expiry failed:', err));
+  expiryTimer = setInterval(run, 10 * 60 * 1000);
+  expiryTimer.unref();
+};
+
 const startServer = async (): Promise<Server> => {
   await connectDB();
+  startUnpaidOrderExpiry();
 
   const server = app.listen(ENV.PORT, () => {
     console.log(`🚀 Server running on http://localhost:${ENV.PORT}`);
@@ -26,6 +40,7 @@ const shutdown = async (server: Server | undefined, signal: string): Promise<voi
   }, SHUTDOWN_TIMEOUT_MS);
   forceExit.unref();
 
+  if (expiryTimer) clearInterval(expiryTimer);
   try {
     if (server?.listening) {
       await new Promise<void>((resolve, reject) => {

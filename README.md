@@ -33,3 +33,6 @@ npm start
 - `GET /api/v1/products/:slug` - Get single product details
 - `POST /api/v1/products` - Create a new product
 
+### Orders, payments, shipping, returns
+Full interactive reference: `GET /api/v1/docs` (Swagger UI) — design notes in [docs/ORDER_MANAGEMENT.md](docs/ORDER_MANAGEMENT.md).
+

@@ -53,6 +53,9 @@ export interface IProduct extends Document {
   isActive: boolean;
   isPublished: boolean;
   isDeleted: boolean;
+  /** Maintained from approved reviews. */
+  averageRating: number;
+  reviewCount: number;
   deletedAt?: Date | null;
   metaTitle?: string;
   metaDescription?: string;
@@ -139,6 +142,8 @@ const productSchema = new Schema<IProduct>(
     isActive: { type: Boolean, default: true, index: true },
     isPublished: { type: Boolean, default: false, index: true },
     isDeleted: { type: Boolean, default: false, index: true },
+    averageRating: { type: Number, default: 0, min: 0, max: 5 },
+    reviewCount: { type: Number, default: 0, min: 0 },
     deletedAt: { type: Date, default: null },
     metaTitle: { type: String, trim: true, maxlength: 160 },
     metaDescription: { type: String, trim: true, maxlength: 320 },

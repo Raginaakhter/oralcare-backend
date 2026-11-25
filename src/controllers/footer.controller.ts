@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/asyncHandler';
+import { can } from '../middlewares/permissions';
 import { AppError } from '../utils/AppError';
 import {
   getOrCreateFooterSettings,
@@ -43,7 +44,7 @@ export const createFooterSection = asyncHandler(async (req: Request, res: Respon
 });
 
 export const getFooterSections = asyncHandler(async (req: Request, res: Response) => {
-  const sections = await listFooterSections(req.user?.role === 'admin');
+  const sections = await listFooterSections(can(req, 'content:manage'));
   res.json({ success: true, data: sections });
 });
 
@@ -86,7 +87,7 @@ export const createSocialLink = asyncHandler(async (req: Request, res: Response)
 });
 
 export const getSocialLinks = asyncHandler(async (req: Request, res: Response) => {
-  const links = await listSocialLinks(req.user?.role === 'admin');
+  const links = await listSocialLinks(can(req, 'content:manage'));
   res.json({ success: true, data: links });
 });
 
@@ -122,7 +123,7 @@ export const createPaymentLogo = asyncHandler(async (req: Request, res: Response
 });
 
 export const getPaymentLogos = asyncHandler(async (req: Request, res: Response) => {
-  const logos = await listPaymentLogos(req.user?.role === 'admin');
+  const logos = await listPaymentLogos(can(req, 'content:manage'));
   res.json({ success: true, data: logos });
 });
 

@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { User } from '../models/user.model';
+import { getRolePermissions } from '../services/role.service';
 import { asyncHandler } from '../utils/asyncHandler';
 import { AppError } from '../utils/AppError';
 import { isProd, isTest } from '../config/env';
@@ -16,8 +17,12 @@ import {
   revokeAllSessionsForUser,
   verifyEmailWithToken,
   resendVerification,
+  requestPasswordReset,
+  verifyPasswordResetOtp,
+  resetPasswordWithOtp,
   TokenPair,
 } from '../services/auth.service';
+import { ENV } from '../config/env';
 
 const buildDeviceContext = (req: Request) => ({
   deviceInfo: req.get('user-agent')?.slice(0, 500),
@@ -67,6 +72,7 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        permissions: await getRolePermissions(user.role),
         isEmailVerified: user.isEmailVerified,
       },
       accessToken: tokens.accessToken,
@@ -123,7 +129,7 @@ export const me = asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) throw new AppError('Authentication required', 401);
   const user = await User.findById(req.user.id);
   if (!user) throw new AppError('User no longer exists', 404);
-  res.json({ success: true, data: user.toJSON() });
+  res.json({ success: true, data: { ...user.toJSON(), permissions: req.user.permissions } });
 });
 
 export const verifyEmail = asyncHandler(async (req: Request, res: Response) => {
@@ -149,3 +155,28 @@ export const resendVerificationEmail = asyncHandler(
     res.json(body);
   }
 );
+
+// ---- Password reset ----
+
+export const forgotPassword = asyncHandler(async (req: Request, res: Response) => {
+  const { otp } = await requestPasswordReset(req.body.email);
+  const body: Record<string, unknown> = {
+    success: true,
+    message: `If an account exists for that email, a 6-digit code has been sent. It expires in ${ENV.PASSWORD_RESET_OTP_TTL_MIN} minutes.`,
+  };
+  // Without a real mail provider in development, hand the code back so the flow can be tested.
+  if (!isProd && !ENV.RESEND_API_KEY && otp) body._devOtp = otp;
+  res.json(body);
+});
+
+export const verifyResetOtp = asyncHandler(async (req: Request, res: Response) => {
+  await verifyPasswordResetOtp(req.body.email, req.body.otp);
+  res.json({ success: true, message: 'Code verified' });
+});
+
+export const resetPassword = asyncHandler(async (req: Request, res: Response) => {
+  const { email, otp, password } = req.body;
+  await resetPasswordWithOtp(email, otp, password);
+  res.clearCookie(REFRESH_COOKIE_NAME, clearRefreshCookieOptions());
+  res.json({ success: true, message: 'Password updated. Please sign in with your new password.' });
+});

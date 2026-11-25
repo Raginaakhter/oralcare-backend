@@ -10,6 +10,9 @@ const hexColor = z
 // ─── Banners ───────────────────────────────────────────────
 export const createBannerSchema = z
   .object({
+    placement: z.enum(['hero', 'promo']).default('hero'),
+    badgeText: z.string().trim().max(60).optional(),
+    accent: z.string().trim().max(40).optional(),
     title: z.string().trim().min(1).max(250),
     subtitle: z.string().trim().max(250).optional(),
     description: z.string().trim().max(2000).optional(),
@@ -40,6 +43,9 @@ export const createBannerSchema = z
 
 export const updateBannerSchema = z
   .object({
+    placement: z.enum(['hero', 'promo']).optional(),
+    badgeText: z.string().trim().max(60).optional(),
+    accent: z.string().trim().max(40).optional(),
     title: z.string().trim().min(1).max(250).optional(),
     subtitle: z.string().trim().max(250).optional(),
     description: z.string().trim().max(2000).optional(),

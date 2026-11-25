@@ -1,6 +1,6 @@
 import { Schema, model, Document, Types } from 'mongoose';
 
-export type VerificationPurpose = 'email-verify';
+export type VerificationPurpose = 'email-verify' | 'password-reset';
 
 export interface IVerificationToken extends Document {
   _id: Types.ObjectId;
@@ -9,6 +9,8 @@ export interface IVerificationToken extends Document {
   purpose: VerificationPurpose;
   expiresAt: Date;
   usedAt?: Date | null;
+  /** Wrong guesses so far (password-reset OTPs only). */
+  attempts: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -24,12 +26,13 @@ const verificationTokenSchema = new Schema<IVerificationToken>(
     tokenHash: { type: String, required: true, index: true },
     purpose: {
       type: String,
-      enum: ['email-verify'],
+      enum: ['email-verify', 'password-reset'],
       default: 'email-verify',
       required: true,
     },
     expiresAt: { type: Date, required: true },
     usedAt: { type: Date, default: null },
+    attempts: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

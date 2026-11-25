@@ -12,6 +12,13 @@ import {
   listActiveBanners,
   ListBannerQuery,
 } from '../services/banner.service';
+import type { BannerPlacement } from '../models/banner.model';
+
+const asPlacement = (v: unknown): BannerPlacement | undefined => {
+  if (v === undefined) return undefined;
+  if (v === 'hero' || v === 'promo') return v;
+  throw new AppError('placement must be "hero" or "promo"', 400);
+};
 
 const asString = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
@@ -30,6 +37,7 @@ const asPositiveInt = (v: unknown, fallback: number): number => {
 };
 
 const parseListQuery = (q: Request['query']): ListBannerQuery => ({
+  placement: asPlacement(q.placement),
   search: asString(q.search),
   isActive: asBool(q.isActive),
   isPublished: asBool(q.isPublished),
@@ -88,7 +96,7 @@ export const reorderBannersCtrl = asyncHandler(async (req: Request, res: Respons
   });
 });
 
-export const getActiveBanners = asyncHandler(async (_req: Request, res: Response) => {
-  const banners = await listActiveBanners();
+export const getActiveBanners = asyncHandler(async (req: Request, res: Response) => {
+  const banners = await listActiveBanners(asPlacement(req.query.placement) ?? 'hero');
   res.json({ success: true, data: banners });
 });
