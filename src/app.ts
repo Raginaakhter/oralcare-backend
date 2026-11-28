@@ -51,8 +51,15 @@ app.use(cookieParser());
 if (!isTest) app.use(morgan(isProd ? 'combined' : 'dev'));
 
 // Serve uploaded images (banners, footer, etc.) read-only.
+// helmet() sets Cross-Origin-Resource-Policy: same-origin, which makes browsers
+// block these images on the storefront/admin (different origin/port) with
+// ERR_BLOCKED_BY_RESPONSE.NotSameOrigin. Public media must be embeddable anywhere.
 app.use(
   '/uploads',
+  (_req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    next();
+  },
   express.static(uploadRoot, {
     fallthrough: true,
     maxAge: '7d',
