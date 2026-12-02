@@ -11,9 +11,12 @@ import {
   ORDER_STATUSES,
   CUSTOMER_CANCELLABLE_STATUSES,
   CANCEL_REQUESTABLE_STATUSES,
-  SHIPPING_METHODS,
   PAYMENT_METHODS,
 } from '../config/order.config';
+import { recordPromotionUsage } from './promotionEngine.service';
+import { getCheckoutSettings, getCodSettings } from './settings.service';
+import { listShippingMethods, ShippingMethodView } from './shippingMethods.service';
+import { alertStaff, alertNewOrder, alertLowStock } from './staffAlert.service';
 import { ENV } from '../config/env';
 import { AppError } from '../utils/AppError';
 import { runInTransaction, transactionsSupported } from '../utils/transaction';
@@ -36,7 +39,7 @@ import { CART_MAX_QTY } from '../models/cart.model';
 // Serialisation
 // ---------------------------------------------------------------------------
 
-const INTERNAL_FIELDS = ['idempotencyKey', 'stockReserved', 'stockRestored', 'couponReleased'];
+const INTERNAL_FIELDS = ['idempotencyKey', 'stockReserved', 'stockRestored', 'couponReleased', 'promotionsReleased'];
 
 /** Strips staff-only data (internal notes, bookkeeping flags). */
 export const toCustomerOrder = (order: IOrder): Record<string, unknown> => {
@@ -60,6 +63,11 @@ export const toCustomerOrder = (order: IOrder): Record<string, unknown> => {
 export interface PlaceOrderRequest extends PlaceOrderInput {
   source: 'cart' | 'buy_now';
   items?: LineInput[];
+  /** Server-side unit prices (pre-order conversion), keyed by priceKey(). */
+  priceOverrides?: Record<string, number>;
+  /** Skip flash sales, offers and combos (pre-order conversion). */
+  noPromotions?: boolean;
+  preOrderId?: string;
 }
 
 const DEDUPE_WINDOW_MS = 30_000;
@@ -151,6 +159,7 @@ export const placeOrder = async (
   const shippingAddress = normalizeAddress(req.shippingAddress);
   const billingAddress = req.billingAddress ? normalizeAddress(req.billingAddress) : shippingAddress;
 
+  const placed: { quote: OrderQuote | null } = { quote: null };
   // Tracked for manual rollback on standalone Mongo (no transactions).
   let reserved: StockLine[] = [];
   let couponReserved: Types.ObjectId | null = null;
@@ -177,10 +186,15 @@ export const placeOrder = async (
         items,
         couponCode: req.couponCode,
         shippingMethod: req.shippingMethod,
+        paymentMethod: req.paymentMethod,
+        district: shippingAddress.district || shippingAddress.city,
+        priceOverrides: req.priceOverrides,
+        noPromotions: req.noPromotions,
         session,
         strict: true,
       });
       if (!quote.shipping) throw new AppError('Shipping method is required', 400);
+      placed.quote = quote;
 
       const stockLines: StockLine[] = quote.lines.map((l) => ({
         product: l.productId,
@@ -195,6 +209,17 @@ export const placeOrder = async (
         await reserveCouponUsage(quote.coupon.couponId, session);
         couponReserved = quote.coupon.couponId;
       }
+
+      await recordPromotionUsage(
+        {
+          appliedOffers: quote.appliedOffers,
+          appliedCombos: quote.appliedCombos,
+          flashLines: quote.lines
+            .filter((l) => l.flashSaleId)
+            .map((l) => ({ flashSaleId: l.flashSaleId!, quantity: l.quantity, lineTotal: l.lineTotal })),
+        },
+        session
+      );
 
       const [created] = await Order.create(
         [
@@ -216,13 +241,31 @@ export const placeOrder = async (
               regularPrice: l.regularPrice,
               quantity: l.quantity,
               lineTotal: l.lineTotal,
+              unitCost: l.unitCost,
+              flashSale: l.flashSaleId ?? null,
+              isGift: !!l.isGift,
             })),
             currency: quote.currency,
             subtotal: quote.subtotal,
             discount: quote.discount,
+            couponDiscount: quote.couponDiscount,
+            offerDiscount: quote.offerDiscount,
+            comboDiscount: quote.comboDiscount,
+            appliedOffers: quote.appliedOffers,
+            appliedCombos: quote.appliedCombos,
             shippingCharge: quote.shipping.charge,
+            shippingBreakdown: {
+              baseCharge: quote.shipping.baseCharge,
+              weightCharge: quote.shipping.weightCharge,
+              codCharge: quote.shipping.codCharge,
+              weightKg: quote.shipping.weightKg,
+              districtOverride: quote.shipping.districtOverride,
+              freeShippingApplied: quote.shipping.freeShippingApplied,
+            },
+            vat: quote.vat,
             grandTotal: quote.grandTotal,
             coupon: quote.coupon,
+            preOrder: req.preOrderId ?? null,
             shippingAddress,
             billingAddress,
             shippingMethod: {
@@ -277,6 +320,11 @@ export const placeOrder = async (
       }
 
       if (cart) {
+        // A cart that was reminded about and then bought counts as recovered.
+        if ((cart.abandonment?.remindersSent ?? 0) > 0) {
+          cart.recovered = { at: new Date(), order: orderId, value: quote.grandTotal };
+          cart.abandonment = { remindersSent: 0, lastRemindedAt: null };
+        }
         cart.items.splice(0, cart.items.length);
         await cart.save({ session });
       }
@@ -303,6 +351,18 @@ export const placeOrder = async (
   }
 
   await notifyOrderPlaced(order);
+  await alertNewOrder(order);
+  if (placed.quote) {
+    await alertLowStock(
+      placed.quote.lines.map((l) => ({
+        productId: l.productId,
+        productName: l.productName,
+        before: l.availableStock,
+        after: l.availableStock - l.quantity,
+        threshold: l.lowStockThreshold,
+      }))
+    );
+  }
   return { order, duplicate: false };
 };
 
@@ -313,7 +373,9 @@ export const placeOrder = async (
 export const checkout = async (
   userId: string,
   input: CheckoutInput
-): Promise<OrderQuote & { canPlaceOrder: boolean; shippingMethods: typeof SHIPPING_METHODS; paymentMethods: readonly string[] }> => {
+): Promise<
+  OrderQuote & { canPlaceOrder: boolean; shippingMethods: ShippingMethodView[]; paymentMethods: readonly string[] }
+> => {
   let items: LineInput[] = input.items ?? [];
   if (input.source === 'cart') {
     const cart = await Cart.findOne({ user: userId });
@@ -324,14 +386,26 @@ export const checkout = async (
     items,
     couponCode: input.couponCode,
     shippingMethod: input.shippingMethod,
+    paymentMethod: input.paymentMethod,
+    district: input.district,
     strict: false,
   });
+  const [{ methods }, cod] = await Promise.all([listShippingMethods(), getCodSettings()]);
+  const paymentMethods = (ENV.PAYMENT_GATEWAY === 'none' ? ['cod'] : [...PAYMENT_METHODS]).filter(
+    (m) => m !== 'cod' || cod.enabled
+  );
   return {
     ...quote,
     canPlaceOrder:
-      quote.lines.length > 0 && quote.issues.length === 0 && !quote.couponError && !!quote.shipping,
-    shippingMethods: SHIPPING_METHODS,
-    paymentMethods: ENV.PAYMENT_GATEWAY === 'none' ? ['cod'] : PAYMENT_METHODS,
+      quote.lines.length > 0 &&
+      quote.issues.length === 0 &&
+      !quote.couponError &&
+      !!quote.shipping &&
+      !quote.shippingError &&
+      !quote.paymentError &&
+      quote.meetsMinimumOrder,
+    shippingMethods: methods,
+    paymentMethods,
   };
 };
 
@@ -452,6 +526,9 @@ export const requestCancellation = async (
   if (!CANCEL_REQUESTABLE_STATUSES.includes(order.status)) {
     throw new AppError(`Cancellation cannot be requested for "${order.status}" orders`, 409);
   }
+  if (!(await getCheckoutSettings()).allowCancellationRequests) {
+    throw new AppError('Cancellation requests are turned off. Please contact support.', 409);
+  }
   const updated = await Order.findOneAndUpdate(
     {
       _id: id,
@@ -463,6 +540,13 @@ export const requestCancellation = async (
     { new: true }
   );
   if (!updated) throw new AppError('A cancellation request is already pending', 409);
+  await alertStaff('cancel_request', {
+    kind: 'order',
+    title: `Cancellation requested: ${updated.orderNumber}`,
+    body: `${updated.customerName} asked to cancel order ${updated.orderNumber}. Reason: ${reason}`,
+    href: `/admin-dashboard/orders/${updated._id}`,
+    data: { orderId: updated._id.toString(), orderNumber: updated.orderNumber },
+  });
   return updated;
 };
 
@@ -619,6 +703,7 @@ export const buildInvoice = async (order: IOrder): Promise<Record<string, unknow
     couponCode: order.coupon?.code ?? null,
     shippingMethod: order.shippingMethod?.name,
     shippingCharge: order.shippingCharge,
+    vat: order.vat ?? null,
     grandTotal: order.grandTotal,
     paymentMethod: order.paymentMethod,
     paymentStatus: order.paymentStatus,
@@ -628,6 +713,20 @@ export const buildInvoice = async (order: IOrder): Promise<Record<string, unknow
 
 const esc = (v: unknown): string =>
   String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Invoice label for the order's VAT, or null when there is none. */
+export const vatLabel = (vat: unknown): string | null => {
+  const v = vat as { rate?: number; included?: boolean; amount?: number } | null | undefined;
+  if (!v || !v.rate || !v.amount) return null;
+  return v.included ? `VAT ${v.rate}% (included)` : `VAT ${v.rate}%`;
+};
+
+const vatRow = (inv: Record<string, unknown>, money: (n: unknown) => string): string => {
+  const label = vatLabel(inv.vat);
+  return label
+    ? `<tr><td class="r">${esc(label)}</td><td class="r">${money((inv.vat as { amount: number }).amount)}</td></tr>\n`
+    : '';
+};
 
 /** Printable HTML rendering of buildInvoice() output. */
 export const renderInvoiceHtml = (inv: Record<string, unknown>): string => {
@@ -652,6 +751,6 @@ export const renderInvoiceHtml = (inv: Record<string, unknown>): string => {
 <table><tr><td class="r">Subtotal</td><td class="r">${money(inv.subtotal)}</td></tr>
 <tr><td class="r">Discount${inv.couponCode ? ` (${esc(inv.couponCode)})` : ''}</td><td class="r">-${money(inv.discount)}</td></tr>
 <tr><td class="r">Shipping (${esc(inv.shippingMethod)})</td><td class="r">${money(inv.shippingCharge)}</td></tr>
-<tr><td class="r"><strong>Grand total</strong></td><td class="r"><strong>${money(inv.grandTotal)}</strong></td></tr></table>
+${vatRow(inv, money)}<tr><td class="r"><strong>Grand total</strong></td><td class="r"><strong>${money(inv.grandTotal)}</strong></td></tr></table>
 </body></html>`;
 };

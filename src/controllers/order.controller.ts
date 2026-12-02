@@ -59,7 +59,13 @@ export const validateCoupon = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: 'Coupon applied',
-    data: { code: quote.coupon.code, discountAmount: quote.discount, subtotal: quote.subtotal, totalAfterDiscount: quote.subtotal - quote.discount },
+    data: {
+      code: quote.coupon.code,
+      discountAmount: quote.couponDiscount,
+      subtotal: quote.subtotal,
+      // Includes automatic offers / combos as well as the coupon.
+      totalAfterDiscount: quote.subtotal - quote.discount,
+    },
   });
 });
 

@@ -6,6 +6,8 @@ import { buildQuote, LineInput, OrderQuote } from './pricing.service';
 
 export interface CartView {
   id: string | null;
+  /** Free items added by "free gift" offers (not stored in the cart). */
+  gifts: OrderQuote['lines'];
   items: Array<{
     itemId: string;
     productId: string;
@@ -42,11 +44,12 @@ export const buildCartView = async (userId: string, cart: ICart | null): Promise
     strict: false,
   });
   const key = (p: string, v: string | null) => `${p}:${v ?? ''}`;
-  const lineMap = new Map(quote.lines.map((l) => [key(l.productId, l.variationId), l]));
+  const lineMap = new Map(quote.lines.filter((l) => !l.isGift).map((l) => [key(l.productId, l.variationId), l]));
   const issueMap = new Map(quote.issues.map((i) => [key(i.productId, i.variationId), i]));
   const { lines: _l, issues: _i, ...summary } = quote;
   return {
     id: cart ? cart._id.toString() : null,
+    gifts: quote.lines.filter((l) => l.isGift),
     items: items.map((i) => {
       const pid = i.product.toString();
       const vid = i.variationId ? i.variationId.toString() : null;

@@ -3,6 +3,10 @@ import { Order, IOrder } from '../models/order.model';
 import { Payment } from '../models/payment.model';
 import { Refund } from '../models/refund.model';
 import { OrderReturn } from '../models/orderReturn.model';
+import { OrderStatusHistory } from '../models/orderStatusHistory.model';
+import { PaymentTransaction } from '../models/paymentTransaction.model';
+import { Shipment } from '../models/shipment.model';
+import { Notification } from '../models/notification.model';
 import {
   OrderStatus,
   PaymentStatus,
@@ -22,7 +26,7 @@ import { pageParams, paginated, Paginated } from '../utils/query';
 import { changeOrderStatus, transitionOrder, Actor } from './orderStatus.service';
 import { getStatusHistory } from './order.service';
 import { getShipment } from './shipping.service';
-import { quoteShipping } from './pricing.service';
+import { quoteShipping, itemsWeightKg, computeVat, vatSettingsOf, totalWithVat } from './pricing.service';
 import { notify, notifyOrderStatus } from './notification.service';
 import type { AddressInput } from '../schemas/order.schemas';
 
@@ -198,24 +202,65 @@ export const updateShippingInfo = async (
       throw new AppError('Shipping information can only be changed before the order ships', 409);
     }
     const changed: string[] = [];
+    const districtOf = (a: AddressInput | IOrder['shippingAddress']) =>
+      (a.district || a.city || '').trim().toLowerCase();
+    const prevDistrict = districtOf(order.shippingAddress);
     if (input.shippingAddress) {
       order.shippingAddress = { ...input.shippingAddress, phone: input.shippingAddress.phone.replace(/[\s-]/g, '') };
       changed.push('shipping address');
     }
-    if (input.shippingMethod && input.shippingMethod !== order.shippingMethod.code) {
-      if (!['unpaid', 'failed'].includes(order.paymentStatus)) {
-        throw new AppError('Shipping method cannot be changed after payment', 409);
+    const methodChanged = !!input.shippingMethod && input.shippingMethod !== order.shippingMethod.code;
+    const canReprice = ['unpaid', 'failed'].includes(order.paymentStatus);
+    if (methodChanged && !canReprice) {
+      throw new AppError('Shipping method cannot be changed after payment', 409);
+    }
+    // A new district can have its own delivery charge; re-price while nothing has been paid.
+    const districtChanged = canReprice && districtOf(order.shippingAddress) !== prevDistrict;
+    let q: Awaited<ReturnType<typeof quoteShipping>> | null = null;
+    if (methodChanged || districtChanged) {
+      try {
+        q = await quoteShipping({
+          methodCode: methodChanged ? input.shippingMethod! : order.shippingMethod.code,
+          discountedSubtotal: order.subtotal - order.discount,
+          weightKg: await itemsWeightKg(order.items),
+          district: order.shippingAddress.district || order.shippingAddress.city,
+          paymentMethod: order.paymentMethod,
+          freeShippingOffer: order.appliedOffers?.some((o) => o.type === 'free_shipping'),
+        });
+      } catch (err) {
+        // Address-only edit on a method that has since been switched off: keep the old charge.
+        if (methodChanged) throw err;
       }
-      const q = quoteShipping(input.shippingMethod, order.subtotal - order.discount);
+    }
+    if (q) {
+      const before = order.shippingCharge;
       order.shippingMethod = { code: q.method, name: q.name, charge: q.charge, estimatedDays: q.estimatedDays };
       order.shippingCharge = q.charge;
-      order.grandTotal = roundMoney(order.subtotal - order.discount + q.charge);
+      order.shippingBreakdown = {
+        baseCharge: q.baseCharge,
+        weightCharge: q.weightCharge,
+        codCharge: q.codCharge,
+        weightKg: q.weightKg,
+        districtOverride: q.districtOverride,
+        freeShippingApplied: q.freeShippingApplied,
+      };
+      // Keep the VAT rate the order was placed with.
+      const vat = computeVat(order.subtotal - order.discount + q.charge, vatSettingsOf(order.vat));
+      if (order.vat) order.vat = vat;
+      order.grandTotal = totalWithVat(order.subtotal - order.discount, q.charge, vat);
       await Payment.updateMany(
         { order: order._id, method: 'cod', status: 'unpaid' },
         { $set: { amount: order.grandTotal } },
         { session: session ?? undefined }
       );
-      changed.push(`shipping method → ${q.name}`);
+      // An online attempt opened for the old total must not be paid any more.
+      await Payment.updateMany(
+        { order: order._id, method: 'online', status: 'pending' },
+        { $set: { status: 'failed', failedAt: new Date(), failureReason: 'Order total changed' } },
+        { session: session ?? undefined }
+      );
+      if (methodChanged) changed.push(`shipping method → ${q.name}`);
+      if (before !== q.charge) changed.push(`delivery charge ${before} → ${q.charge}`);
     }
     if (changed.length) {
       order.notes.push({
@@ -228,6 +273,51 @@ export const updateShippingInfo = async (
       await order.save({ session });
     }
     return order;
+  });
+
+/** Orders that may be deleted: they never became a sale and their stock / coupon were already given back. */
+export const DELETABLE_ORDER_STATUSES: readonly OrderStatus[] = ['cancelled', 'failed'];
+
+/**
+ * Permanently deletes a cancelled or failed order with its status history,
+ * payment records and shipment. Orders with money on record (a captured
+ * payment, a refund or a return) are kept for the accounts.
+ */
+export const deleteOrder = async (id: string): Promise<{ id: string; orderNumber: string }> =>
+  runInTransaction(async (session) => {
+    const order = await Order.findById(id).session(session);
+    if (!order) throw new AppError('Order not found', 404);
+    if (!DELETABLE_ORDER_STATUSES.includes(order.status)) {
+      throw new AppError(
+        `Only cancelled or failed orders can be deleted. This order is "${order.status}" — cancel it first.`,
+        409
+      );
+    }
+    if (['paid', 'partially_refunded', 'refunded'].includes(order.paymentStatus)) {
+      throw new AppError('This order has a payment on record, so it is kept for your accounts', 409);
+    }
+    if (order.stockReserved && !order.stockRestored) {
+      throw new AppError('The stock for this order has not been put back yet, so it cannot be deleted', 409);
+    }
+    const [refunds, returns, paid] = await Promise.all([
+      Refund.countDocuments({ order: order._id }).session(session),
+      OrderReturn.countDocuments({ order: order._id }).session(session),
+      Payment.countDocuments({ order: order._id, status: { $in: ['paid', 'partially_refunded', 'refunded'] } }).session(session),
+    ]);
+    if (refunds || returns || paid) {
+      throw new AppError('This order has payments, refunds or returns on record, so it is kept for your accounts', 409);
+    }
+
+    const opts = { session: session ?? undefined };
+    await Promise.all([
+      OrderStatusHistory.deleteMany({ order: order._id }, opts),
+      Payment.deleteMany({ order: order._id }, opts),
+      PaymentTransaction.deleteMany({ order: order._id }, opts),
+      Shipment.deleteMany({ order: order._id }, opts),
+      Notification.deleteMany({ order: order._id }, opts),
+    ]);
+    await Order.deleteOne({ _id: order._id }, opts);
+    return { id: order._id.toString(), orderNumber: order.orderNumber };
   });
 
 export const addOrderNote = async (
@@ -337,8 +427,8 @@ export const getOrderAnalytics = async (q: { from?: Date; to?: Date }) => {
               paidRevenue: {
                 $sum: { $cond: [{ $in: ['$paymentStatus', ['paid', 'partially_refunded']] }, '$grandTotal', 0] },
               },
-              discounts: { $sum: '$discount' },
-              shipping: { $sum: '$shippingCharge' },
+              discounts: { $sum: { $cond: [{ $in: ['$status', NON_REVENUE_STATUSES] }, 0, '$discount'] } },
+              shipping: { $sum: { $cond: [{ $in: ['$status', NON_REVENUE_STATUSES] }, 0, '$shippingCharge'] } },
             },
           },
         ],
@@ -349,7 +439,7 @@ export const getOrderAnalytics = async (q: { from?: Date; to?: Date }) => {
           { $match: revenueMatch },
           {
             $group: {
-              _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+              _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'Asia/Dhaka' } },
               orders: { $sum: 1 },
               revenue: { $sum: '$grandTotal' },
             },

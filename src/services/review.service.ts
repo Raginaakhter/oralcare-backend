@@ -4,6 +4,7 @@ import { Product } from '../models/product.model';
 import { Order } from '../models/order.model';
 import { User } from '../models/user.model';
 import { AppError } from '../utils/AppError';
+import { alertStaff } from './staffAlert.service';
 import { escapeRegex } from '../utils/escapeRegex';
 import { isObjectId, pageParams, paginated, Paginated } from '../utils/query';
 import type {
@@ -103,6 +104,13 @@ export const createReview = async (
     throw err;
   }
   if (review.status === 'approved') await recomputeProductRating(productId);
+  await alertStaff('new_review', {
+    kind: 'review',
+    title: review.status === 'pending' ? 'Review waiting for approval' : 'New product review',
+    body: `${user.fullName} rated a product ${review.rating}/5${review.status === 'pending' ? ' — needs moderation' : ''}.`,
+    href: `/admin-dashboard/reviews?id=${review._id}`,
+    data: { reviewId: review._id.toString(), productId: productId.toString(), status: review.status },
+  });
   return review;
 };
 

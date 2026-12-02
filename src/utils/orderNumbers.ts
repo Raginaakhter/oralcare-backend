@@ -22,6 +22,10 @@ export const generateOrderNumber = (): Promise<string> =>
 export const generateReturnNumber = (): Promise<string> => sequenced('RT');
 /** e.g. RF-261121-0001 */
 export const generateRefundNumber = (): Promise<string> => sequenced('RF');
+/** e.g. CM-261121-0001 (contact messages) */
+export const generateContactNumber = (): Promise<string> => sequenced('CM');
+/** e.g. PO-261121-0001 (pre-orders) */
+export const generatePreOrderNumber = (): Promise<string> => sequenced('PO');
 
 /** Unguessable payment reference sent to gateways. */
 export const generatePaymentTransactionId = (): string =>

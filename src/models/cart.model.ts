@@ -8,10 +8,25 @@ export interface ICartItem {
   addedAt: Date;
 }
 
+export interface ICartAbandonment {
+  remindersSent: number;
+  lastRemindedAt?: Date | null;
+}
+
+export interface ICartRecovery {
+  at: Date;
+  order: Types.ObjectId;
+  value: number;
+}
+
 export interface ICart extends Document {
   _id: Types.ObjectId;
   user: Types.ObjectId;
   items: Types.DocumentArray<ICartItem>;
+  /** Reminder emails sent since the cart was last bought. */
+  abandonment?: ICartAbandonment;
+  /** Last time a reminded cart turned into an order. */
+  recovered?: ICartRecovery | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -45,8 +60,31 @@ const cartSchema = new Schema<ICart>(
         message: `Cart cannot hold more than ${CART_MAX_ITEMS} items`,
       },
     },
+    abandonment: {
+      type: new Schema<ICartAbandonment>(
+        {
+          remindersSent: { type: Number, default: 0, min: 0 },
+          lastRemindedAt: { type: Date, default: null },
+        },
+        { _id: false }
+      ),
+      default: () => ({ remindersSent: 0, lastRemindedAt: null }),
+    },
+    recovered: {
+      type: new Schema<ICartRecovery>(
+        {
+          at: Date,
+          order: { type: Schema.Types.ObjectId, ref: 'Order' },
+          value: Number,
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
   },
   { timestamps: true, versionKey: false }
 );
+
+cartSchema.index({ updatedAt: -1 });
 
 export const Cart = model<ICart>('Cart', cartSchema);

@@ -90,7 +90,7 @@ export const paymentTransactions = asyncHandler(async (req, res) => {
 
 // ---- Shipping ----
 export const shippingMethods = asyncHandler(async (_req, res) => {
-  res.json({ success: true, data: shipping.listShippingMethods() });
+  res.json({ success: true, data: await shipping.listShippingMethods() });
 });
 export const calculateShipping = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await shipping.calculateShipping(uid(req), req.body) });

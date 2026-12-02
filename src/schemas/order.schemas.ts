@@ -62,6 +62,10 @@ export const checkoutSchema = z
     items: z.array(lineItem).min(1).max(50).optional(),
     couponCode: couponCode.optional(),
     shippingMethod: shippingMethod.optional(),
+    /** Lets the preview include COD charges and limits. */
+    paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+    /** Shipping district (or city) — used for district delivery charges. */
+    district: z.string().trim().max(120).optional(),
   })
   .refine((v) => v.source === 'cart' || (v.items && v.items.length > 0), {
     message: 'items are required when source is "buy_now"',
@@ -194,6 +198,8 @@ export const calculateShippingSchema = z.object({
   source: z.enum(['cart', 'buy_now']).default('cart'),
   items: z.array(lineItem).min(1).max(50).optional(),
   couponCode: couponCode.optional(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  district: z.string().trim().max(120).optional(),
 });
 
 // ---- Returns & refunds ----

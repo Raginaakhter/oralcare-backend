@@ -37,6 +37,41 @@ export interface IOrderItem {
   regularPrice: number;
   quantity: number;
   lineTotal: number;
+  /** Cost price when ordered (profit reports). */
+  unitCost?: number | null;
+  /** Priced by this flash sale. */
+  flashSale?: Types.ObjectId | null;
+  /** Free item from a "free gift" offer. */
+  isGift?: boolean;
+}
+
+export interface IOrderOffer {
+  offerId: Types.ObjectId;
+  title: string;
+  type: string;
+  discountAmount: number;
+}
+
+export interface IOrderCombo {
+  comboId: Types.ObjectId;
+  name: string;
+  quantity: number;
+  discountAmount: number;
+}
+
+export interface IOrderShippingBreakdown {
+  baseCharge: number;
+  weightCharge: number;
+  codCharge: number;
+  weightKg: number;
+  districtOverride?: string | null;
+  freeShippingApplied: boolean;
+}
+
+export interface IOrderVat {
+  rate: number;
+  included: boolean;
+  amount: number;
 }
 
 export type NoteVisibility = 'internal' | 'customer';
@@ -100,10 +135,21 @@ export interface IOrder extends Document {
   items: Types.DocumentArray<IOrderItem>;
   currency: string;
   subtotal: number;
+  /** Total of coupon + offer + combo discounts. */
   discount: number;
+  couponDiscount: number;
+  offerDiscount: number;
+  comboDiscount: number;
+  appliedOffers: IOrderOffer[];
+  appliedCombos: IOrderCombo[];
   shippingCharge: number;
+  shippingBreakdown?: IOrderShippingBreakdown | null;
+  /** VAT at the time of the order (included in prices, or added to grandTotal). */
+  vat?: IOrderVat | null;
   grandTotal: number;
   coupon?: IOrderCoupon | null;
+  /** Set when the order was created from a pre-order. */
+  preOrder?: Types.ObjectId | null;
   shippingAddress: IAddress;
   billingAddress: IAddress;
   shippingMethod: IOrderShippingMethod;
@@ -120,6 +166,8 @@ export interface IOrder extends Document {
   stockReserved: boolean;
   stockRestored: boolean;
   couponReleased: boolean;
+  /** Offer / combo / flash-sale counters given back after cancellation or return. */
+  promotionsReleased: boolean;
   placedAt: Date;
   confirmedAt?: Date;
   shippedAt?: Date;
@@ -158,8 +206,43 @@ const orderItemSchema = new Schema<IOrderItem>(
     regularPrice: { type: Number, required: true, min: 0 },
     quantity: { type: Number, required: true, min: 1 },
     lineTotal: { type: Number, required: true, min: 0 },
+    unitCost: { type: Number, min: 0, default: null },
+    flashSale: { type: Schema.Types.ObjectId, ref: 'FlashSale', default: null },
+    isGift: { type: Boolean, default: false },
   },
   { _id: true }
+);
+
+const orderOfferSchema = new Schema<IOrderOffer>(
+  {
+    offerId: { type: Schema.Types.ObjectId, ref: 'Offer' },
+    title: String,
+    type: String,
+    discountAmount: Number,
+  },
+  { _id: false }
+);
+
+const orderComboSchema = new Schema<IOrderCombo>(
+  {
+    comboId: { type: Schema.Types.ObjectId, ref: 'Combo' },
+    name: String,
+    quantity: Number,
+    discountAmount: Number,
+  },
+  { _id: false }
+);
+
+const shippingBreakdownSchema = new Schema<IOrderShippingBreakdown>(
+  {
+    baseCharge: Number,
+    weightCharge: Number,
+    codCharge: Number,
+    weightKg: Number,
+    districtOverride: String,
+    freeShippingApplied: Boolean,
+  },
+  { _id: false }
 );
 
 const orderNoteSchema = new Schema<IOrderNote>(
@@ -189,7 +272,18 @@ const orderSchema = new Schema<IOrder>(
     currency: { type: String, default: 'BDT' },
     subtotal: { type: Number, required: true, min: 0 },
     discount: { type: Number, default: 0, min: 0 },
+    couponDiscount: { type: Number, default: 0, min: 0 },
+    offerDiscount: { type: Number, default: 0, min: 0 },
+    comboDiscount: { type: Number, default: 0, min: 0 },
+    appliedOffers: { type: [orderOfferSchema], default: [] },
+    appliedCombos: { type: [orderComboSchema], default: [] },
     shippingCharge: { type: Number, default: 0, min: 0 },
+    shippingBreakdown: { type: shippingBreakdownSchema, default: null },
+    vat: {
+      type: new Schema<IOrderVat>({ rate: Number, included: Boolean, amount: Number }, { _id: false }),
+      default: null,
+    },
+    preOrder: { type: Schema.Types.ObjectId, ref: 'PreOrder', default: null },
     grandTotal: { type: Number, required: true, min: 0 },
     coupon: {
       type: new Schema<IOrderCoupon>(
@@ -269,6 +363,7 @@ const orderSchema = new Schema<IOrder>(
     stockReserved: { type: Boolean, default: false },
     stockRestored: { type: Boolean, default: false },
     couponReleased: { type: Boolean, default: false },
+    promotionsReleased: { type: Boolean, default: false },
     placedAt: { type: Date, default: Date.now },
     confirmedAt: Date,
     shippedAt: Date,

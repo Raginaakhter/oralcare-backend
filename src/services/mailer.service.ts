@@ -16,8 +16,17 @@ export interface OutgoingEmail {
  * otherwise logs to the console. Returns false instead of throwing so a mail
  * outage never breaks the request that triggered it.
  */
+/** Emails sent through sendEmail() while running tests. */
+export const sentEmails: OutgoingEmail[] = [];
+export const _resetSentEmailsForTests = (): void => {
+  sentEmails.length = 0;
+};
+
 export const sendEmail = async (email: OutgoingEmail): Promise<boolean> => {
-  if (isTest) return true;
+  if (isTest) {
+    sentEmails.push(email);
+    return true;
+  }
 
   if (!ENV.RESEND_API_KEY) {
     // eslint-disable-next-line no-console
@@ -69,6 +78,13 @@ const layout = (title: string, bodyHtml: string): string => `<!doctype html>
     <p style="margin-top:28px;font-size:12px;color:#5b6b77">If you didn't request this, you can ignore this email.</p>
   </div>
 </body></html>`;
+
+/** Branded HTML for a plain-text message (line breaks kept). */
+export const renderEmailLayout = (title: string, text: string): string =>
+  layout(title, `<p style="white-space:pre-line">${escapeHtml(text)}</p>`).replace(
+    `<p style="margin-top:28px;font-size:12px;color:#5b6b77">If you didn't request this, you can ignore this email.</p>`,
+    ''
+  );
 
 // ---------------------------------------------------------------------------
 // Email verification

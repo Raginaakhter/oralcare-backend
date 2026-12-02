@@ -144,6 +144,11 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Order cancelled', data: order });
 });
 
+export const deleteOrder = asyncHandler(async (req, res) => {
+  const deleted = await admin.deleteOrder(orderId(req));
+  res.json({ success: true, message: `Order ${deleted.orderNumber} deleted`, data: deleted });
+});
+
 export const reviewCancellation = asyncHandler(async (req, res) => {
   const order = await admin.reviewCancellationRequest(orderId(req), req.body, actor(req));
   res.json({

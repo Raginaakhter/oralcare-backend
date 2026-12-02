@@ -6,6 +6,7 @@ import cookieParser from 'cookie-parser';
 import routes from './routes';
 import { notFound } from './middlewares/notFound';
 import { errorHandler } from './middlewares/errorHandler';
+import { activityLogger } from './middlewares/activityLogger';
 import { ENV, isProd, isTest } from './config/env';
 import { uploadRoot } from './middlewares/upload';
 import { AppError } from './utils/AppError';
@@ -74,7 +75,7 @@ app.get('/', (_req, res) => {
   });
 });
 
-app.use('/api/v1', routes);
+app.use('/api/v1', activityLogger, routes);
 
 app.use(notFound);
 app.use(errorHandler);

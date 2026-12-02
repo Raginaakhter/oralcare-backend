@@ -9,6 +9,7 @@ import { runInTransaction } from '../utils/transaction';
 import { generatePaymentTransactionId, roundMoney } from '../utils/orderNumbers';
 import { getActiveGateway, getGatewayByName } from './payments';
 import { createAutoRefund, SYSTEM_ACTOR } from './orderStatus.service';
+import { alertStaff } from './staffAlert.service';
 import { notify } from './notification.service';
 
 const REUSE_PENDING_ATTEMPT_MS = 30 * 60_000;
@@ -53,7 +54,9 @@ export const initializePayment = async (
     status: 'pending',
     createdAt: { $gt: new Date(Date.now() - REUSE_PENDING_ATTEMPT_MS) },
   }).sort({ createdAt: -1 });
-  if (recent?.redirectUrl) return { payment: recent, redirectUrl: recent.redirectUrl, reused: true };
+  if (recent?.redirectUrl && roundMoney(recent.amount) === roundMoney(order.grandTotal)) {
+    return { payment: recent, redirectUrl: recent.redirectUrl, reused: true };
+  }
 
   const payment = await Payment.create({
     order: order._id,
@@ -216,6 +219,15 @@ export const processGatewayResult = async (
             : `Payment for order ${order.orderNumber} failed. You can retry the payment from your order page.`,
         orderId: order._id,
       });
+      if (outcome.outcome === 'failed') {
+        await alertStaff('payment_failed', {
+          kind: 'payment',
+          title: `Payment failed: ${order.orderNumber}`,
+          body: `Online payment of ${order.currency} ${payment.amount.toFixed(2)} for order ${order.orderNumber} did not complete.`,
+          href: `/admin-dashboard/orders/${order._id}`,
+          data: { orderId: order._id.toString(), paymentId: payment._id.toString() },
+        });
+      }
     }
   }
   return { payment: outcome.doc, outcome: outcome.outcome };

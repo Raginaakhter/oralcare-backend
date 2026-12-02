@@ -15,7 +15,7 @@ import {
  * Request bodies are generated from the same zod schemas used for validation.
  */
 
-type Auth = 'none' | 'optional' | 'user' | 'orders:read' | 'orders:manage' | 'returns:manage' | 'refunds:manage' | 'coupons:manage' | 'content:manage' | 'reviews:manage' | 'customers:read' | 'staff:manage' | 'catalog:manage';
+type Auth = 'none' | 'optional' | 'user' | 'orders:read' | 'orders:manage' | 'orders:delete' | 'returns:manage' | 'refunds:manage' | 'coupons:manage' | 'content:manage' | 'reviews:manage' | 'customers:read' | 'staff:manage' | 'catalog:manage';
 
 interface Op {
   method: 'get' | 'post' | 'patch' | 'delete';
@@ -57,6 +57,7 @@ const AUTH_TEXT: Record<Auth, string> = {
   user: 'Bearer token (any logged-in user)',
   'orders:read': 'Bearer token with permission orders:read (default: admin, manager, sales)',
   'orders:manage': 'Bearer token with permission orders:manage (default: admin, manager, sales)',
+  'orders:delete': 'Bearer token with permission orders:delete (default: admin)',
   'returns:manage': 'Bearer token with permission returns:manage (default: admin, manager)',
   'refunds:manage': 'Bearer token with permission refunds:manage (default: admin)',
   'coupons:manage': 'Bearer token with permission coupons:manage (default: admin)',
@@ -186,6 +187,7 @@ const ops: Op[] = [
   { method: 'get', path: '/admin/orders/number/{orderNumber}', tag: 'Admin · Orders', summary: 'Order details by order number', auth: 'orders:read', errors: [404] },
   { method: 'get', path: '/admin/orders/{id}', tag: 'Admin · Orders', summary: 'Order details incl. status history, payments, shipment, returns, refunds', auth: 'orders:read', errors: [404] },
   { method: 'patch', path: '/admin/orders/{id}', tag: 'Admin · Orders', summary: 'Update order information (billing address, customer note)', auth: 'orders:manage', body: S.updateOrderInfoSchema, errors: [404, 409] },
+  { method: 'delete', path: '/admin/orders/{id}', tag: 'Admin · Orders', summary: 'Delete a cancelled or failed order with no payments, refunds or returns on record', auth: 'orders:delete', errors: [404, 409] },
   { method: 'patch', path: '/admin/orders/{id}/confirm', tag: 'Admin · Orders', summary: 'Confirm pending order', description: 'Online orders must be paid first.', auth: 'orders:manage', body: S.confirmOrderSchema, errors: [404, 409] },
   {
     method: 'patch', path: '/admin/orders/{id}/status', tag: 'Admin · Orders', summary: 'Update order status (validated transitions)', auth: 'orders:manage',

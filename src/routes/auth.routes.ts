@@ -11,6 +11,10 @@ import {
   forgotPassword,
   verifyResetOtp,
   resetPassword,
+  updateMe,
+  changeMyPassword,
+  mySessions,
+  revokeMySession,
 } from '../controllers/auth.controller';
 import { validateBody } from '../middlewares/validate';
 import { requireAuth } from '../middlewares/auth';
@@ -30,6 +34,8 @@ import {
   forgotPasswordSchema,
   verifyResetOtpSchema,
   resetPasswordSchema,
+  updateProfileSchema,
+  changePasswordSchema,
 } from '../schemas/auth.schemas';
 
 const router = Router();
@@ -40,6 +46,10 @@ router.post('/refresh', refreshLimiter, refresh);
 router.post('/logout', logout);
 router.post('/logout-all', requireAuth, logoutAll);
 router.get('/me', requireAuth, me);
+router.patch('/me', requireAuth, validateBody(updateProfileSchema), updateMe);
+router.post('/change-password', requireAuth, resetOtpLimiter, validateBody(changePasswordSchema), changeMyPassword);
+router.get('/sessions', requireAuth, mySessions);
+router.delete('/sessions/:id', requireAuth, revokeMySession);
 router.post(
   '/verify-email',
   emailVerificationLimiter,

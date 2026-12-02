@@ -13,6 +13,9 @@ export interface IUser extends Document {
   password: string;
   role: UserRole;
   isEmailVerified: boolean;
+  phone?: string;
+  avatar?: string;
+  passwordChangedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -32,6 +35,9 @@ const userSchema = new Schema<IUser>(
     // Validated against built-in + custom roles in role.service when assigned.
     role: { type: String, default: 'user', trim: true, lowercase: true, index: true },
     isEmailVerified: { type: Boolean, default: false },
+    phone: { type: String, trim: true, maxlength: 20 },
+    avatar: { type: String, trim: true, maxlength: 2048 },
+    passwordChangedAt: { type: Date, default: null },
   },
   {
     timestamps: true,

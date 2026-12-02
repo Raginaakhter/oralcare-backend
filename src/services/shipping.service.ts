@@ -3,14 +3,16 @@ import { Order, IOrder } from '../models/order.model';
 import { Shipment, IShipment } from '../models/shipment.model';
 import { Cart } from '../models/cart.model';
 import {
-  SHIPPING_METHODS,
   SHIPMENT_TO_ORDER_STATUS,
   canTransition,
   OrderStatus,
   ShipmentStatus,
+  PaymentMethod,
 } from '../config/order.config';
-import { ENV } from '../config/env';
 import { AppError } from '../utils/AppError';
+import { listShippingMethods } from './shippingMethods.service';
+import { escapeRegex } from '../utils/escapeRegex';
+import { pageParams, paginated } from '../utils/query';
 import { runInTransaction } from '../utils/transaction';
 import { buildQuote, LineInput } from './pricing.service';
 import { cartToLineInputs } from './cart.service';
@@ -32,15 +34,18 @@ const TRACKING_EDITABLE: readonly OrderStatus[] = [
   'out_for_delivery',
 ];
 
-export const listShippingMethods = () => ({
-  methods: SHIPPING_METHODS,
-  freeShippingThreshold: ENV.FREE_SHIPPING_THRESHOLD || null,
-  currency: ENV.CURRENCY,
-});
+export { listShippingMethods };
 
 export const calculateShipping = async (
   userId: string,
-  input: { shippingMethod: string; source: 'cart' | 'buy_now'; items?: LineInput[]; couponCode?: string }
+  input: {
+    shippingMethod: string;
+    source: 'cart' | 'buy_now';
+    items?: LineInput[];
+    couponCode?: string;
+    paymentMethod?: PaymentMethod;
+    district?: string;
+  }
 ) => {
   let items = input.items ?? [];
   if (input.source === 'cart') {
@@ -52,16 +57,22 @@ export const calculateShipping = async (
     items,
     couponCode: input.couponCode,
     shippingMethod: input.shippingMethod,
+    paymentMethod: input.paymentMethod,
+    district: input.district,
     strict: false,
   });
   return {
     shipping: quote.shipping,
     subtotal: quote.subtotal,
     discount: quote.discount,
+    vat: quote.vat,
     grandTotal: quote.grandTotal,
+    totalWeightKg: quote.totalWeightKg,
     currency: quote.currency,
     issues: quote.issues,
     ...(quote.couponError ? { couponError: quote.couponError } : {}),
+    ...(quote.shippingError ? { shippingError: quote.shippingError } : {}),
+    ...(quote.paymentError ? { paymentError: quote.paymentError } : {}),
   };
 };
 
@@ -265,3 +276,94 @@ export const syncShipmentFromCourier = async (orderId: string, actor: Actor) => 
 
 export const getShipment = async (orderId: string): Promise<IShipment | null> =>
   Shipment.findOne({ order: orderId }).populate('events.createdBy', 'fullName role');
+
+// ---------------------------------------------------------------------------
+// All shipments (GET /admin/shipments) — from our own records, no courier API.
+// ---------------------------------------------------------------------------
+
+export const listShipments = async (q: {
+  status?: ShipmentStatus[];
+  provider?: string[];
+  search?: string;
+  from?: Date;
+  to?: Date;
+  page?: number;
+  limit?: number;
+}) => {
+  const { page, pageSize, skip } = pageParams(q.page, q.limit);
+  const base: Record<string, unknown> = {};
+  if (q.provider?.length) base.provider = { $in: q.provider };
+  if (q.from || q.to) base.assignedAt = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) };
+  if (q.search) {
+    const re = new RegExp(escapeRegex(q.search), 'i');
+    const orders = await Order.find({
+      $or: [{ orderNumber: re }, { customerName: re }, { 'shippingAddress.phone': re }, { 'shippingAddress.city': re }],
+    })
+      .select('_id')
+      .limit(1000)
+      .lean();
+    base.$or = [{ trackingNumber: re }, { consignmentId: re }, { courierName: re }, { order: { $in: orders.map((o) => o._id) } }];
+  }
+  const filter = q.status?.length ? { ...base, status: { $in: q.status } } : base;
+
+  const [items, total, byStatus, cod] = await Promise.all([
+    Shipment.find(filter)
+      .sort({ updatedAt: -1 })
+      .skip(skip)
+      .limit(pageSize)
+      .populate('order', 'orderNumber customerName shippingAddress status paymentMethod paymentStatus grandTotal')
+      .lean(),
+    Shipment.countDocuments(filter),
+    Shipment.aggregate<{ _id: string; count: number }>([{ $match: base }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
+    Shipment.aggregate<{ amount: number }>([
+      { $match: { ...base, status: { $nin: ['delivered', 'returned_to_sender', 'cancelled'] } } },
+      { $group: { _id: null, amount: { $sum: '$codAmount' } } },
+    ]),
+  ]);
+
+  return {
+    ...paginated(
+      items.map((s) => {
+        const o = s.order as unknown as {
+          _id: Types.ObjectId;
+          orderNumber: string;
+          customerName: string;
+          shippingAddress?: { city?: string; district?: string; phone?: string; fullName?: string };
+          status: string;
+          paymentMethod: string;
+          paymentStatus: string;
+          grandTotal: number;
+        } | null;
+        const last = s.events[s.events.length - 1];
+        return {
+          _id: s._id,
+          orderId: o?._id ?? s.order,
+          orderNumber: o?.orderNumber ?? null,
+          customer: o?.shippingAddress?.fullName ?? o?.customerName ?? null,
+          phone: o?.shippingAddress?.phone ?? null,
+          city: o?.shippingAddress?.city ?? null,
+          district: o?.shippingAddress?.district ?? null,
+          orderStatus: o?.status ?? null,
+          paymentMethod: o?.paymentMethod ?? null,
+          paymentStatus: o?.paymentStatus ?? null,
+          provider: s.provider,
+          courierName: s.courierName,
+          trackingNumber: s.trackingNumber ?? null,
+          trackingUrl: s.trackingUrl ?? null,
+          consignmentId: s.consignmentId ?? null,
+          status: s.status,
+          codAmount: s.codAmount,
+          lastEvent: last ? { status: last.status, description: last.description, location: last.location, at: last.createdAt } : null,
+          eventCount: s.events.length,
+          assignedAt: s.assignedAt,
+          updatedAt: s.updatedAt,
+        };
+      }),
+      total,
+      page,
+      pageSize
+    ),
+    counts: Object.fromEntries(byStatus.map((r) => [r._id, r.count])),
+    codInTransit: cod[0]?.amount ?? 0,
+  };
+};

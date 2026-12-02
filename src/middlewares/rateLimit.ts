@@ -33,6 +33,27 @@ export const newsletterLimiter = rateLimit({
   skip: skipInTest,
 });
 
+/** Storefront contact form (each message alerts staff by email). */
+export const contactLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many messages, please try again later' },
+  skip: skipInTest,
+});
+
+/** Customer pre-order bookings. Mount after requireAuth. */
+export const preOrderLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? ''),
+  message: { success: false, message: 'Too many pre-orders, try again later' },
+  skip: skipInTest,
+});
+
 /** Writing / editing product reviews. Mount after requireAuth. */
 export const reviewLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,

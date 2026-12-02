@@ -15,6 +15,7 @@ import { pageParams, paginated, Paginated } from '../utils/query';
 import { releaseStock } from './inventory.service';
 import { transitionOrder, Actor } from './orderStatus.service';
 import { notify, notifyOrderStatus } from './notification.service';
+import { alertStaff } from './staffAlert.service';
 import type {
   CreateReturnInput,
   RefundRequestInput,
@@ -46,7 +47,24 @@ export const createReturn = async (
   input: CreateReturnInput
 ): Promise<IOrderReturn> => {
   const returnNumber = await generateReturnNumber();
-  return runInTransaction(async (session) => {
+  const created = await createReturnTx(userId, orderId, input, returnNumber);
+  await alertStaff('return_request', {
+    kind: 'return',
+    title: `Return requested: ${created.returnNumber}`,
+    body: `A customer asked to return ${created.items.length} item(s) (${input.reason.replace(/_/g, ' ')}).`,
+    href: `/admin-dashboard/returns/${created._id}`,
+    data: { returnId: created._id.toString(), orderId },
+  });
+  return created;
+};
+
+const createReturnTx = (
+  userId: string,
+  orderId: string,
+  input: CreateReturnInput,
+  returnNumber: string
+): Promise<IOrderReturn> =>
+  runInTransaction(async (session) => {
     const order = await Order.findOne({ _id: orderId, customer: userId }).session(session);
     if (!order) throw new AppError('Order not found', 404);
     if (order.status !== 'delivered') {
@@ -58,8 +76,9 @@ export const createReturn = async (
     }
 
     const held = await heldQuantities(order._id, session);
-    // Spread the order-level discount proportionally over items.
-    const factor = order.subtotal > 0 ? (order.subtotal - order.discount) / order.subtotal : 1;
+    // Spread the order-level discount proportionally over items, plus VAT that was added on top.
+    const vatOnTop = order.vat && !order.vat.included ? 1 + (order.vat.rate || 0) / 100 : 1;
+    const factor = (order.subtotal > 0 ? (order.subtotal - order.discount) / order.subtotal : 1) * vatOnTop;
     const merged = new Map<string, number>();
     for (const i of input.items) merged.set(i.orderItemId, (merged.get(i.orderItemId) ?? 0) + i.quantity);
 
@@ -104,7 +123,6 @@ export const createReturn = async (
     );
     return created;
   });
-};
 
 export const listMyReturns = async (
   userId: string,

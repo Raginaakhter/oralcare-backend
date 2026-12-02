@@ -16,6 +16,7 @@ import {
   emailVerificationExpiry,
 } from '../utils/tokens';
 import { sendVerificationEmail, sendPasswordResetEmail } from './mailer.service';
+import type { UpdateProfileInput } from '../schemas/auth.schemas';
 
 export interface DeviceContext {
   deviceInfo?: string;
@@ -231,6 +232,138 @@ export const resendVerification = async (
   });
 
   return { delivered: true, verificationToken: rawToken };
+};
+
+// ---------------------------------------------------------------------------
+// My profile
+// ---------------------------------------------------------------------------
+
+/** Session id behind a refresh token, if it is still active. */
+export const sessionIdForRefreshToken = async (rawToken?: string): Promise<string | null> => {
+  if (!rawToken) return null;
+  const s = await Session.findOne({ tokenHash: hashRefreshToken(rawToken), revokedAt: null }).select('_id');
+  return s ? s._id.toString() : null;
+};
+
+export const updateProfile = async (
+  userId: string,
+  input: UpdateProfileInput
+): Promise<{ user: IUser; emailChanged: boolean; verificationToken?: string }> => {
+  const user = await User.findById(userId).select('+password');
+  if (!user) throw new AppError('User no longer exists', 404);
+
+  if (input.fullName !== undefined) user.fullName = input.fullName;
+  if (input.phone !== undefined) user.phone = input.phone ? input.phone.replace(/[\s-]/g, '') : undefined;
+  if (input.avatar !== undefined) user.avatar = input.avatar || undefined;
+
+  let emailChanged = false;
+  let verificationToken: string | undefined;
+  if (input.email && input.email !== user.email) {
+    if (!input.currentPassword || !(await verifyPassword(input.currentPassword, user.password))) {
+      throw new AppError('Current password is required to change your email', 400);
+    }
+    if (await User.exists({ email: input.email, _id: { $ne: user._id } })) {
+      throw new AppError('Email is already registered', 409);
+    }
+    user.email = input.email;
+    user.isEmailVerified = false;
+    emailChanged = true;
+  }
+  await user.save();
+
+  if (emailChanged) {
+    await VerificationToken.updateMany(
+      { userId: user._id, purpose: 'email-verify', usedAt: null },
+      { $set: { usedAt: new Date() } }
+    );
+    verificationToken = generateEmailVerificationToken();
+    await VerificationToken.create({
+      userId: user._id,
+      tokenHash: hashVerificationToken(verificationToken),
+      purpose: 'email-verify',
+      expiresAt: emailVerificationExpiry(),
+    });
+    await sendVerificationEmail({ to: user.email, fullName: user.fullName, token: verificationToken });
+  }
+  const fresh = await User.findById(userId);
+  return { user: fresh!, emailChanged, verificationToken };
+};
+
+/** Checks the current password, sets the new one and (by default) signs out other devices. */
+export const changePassword = async (
+  userId: string,
+  input: { currentPassword: string; newPassword: string; signOutOtherSessions: boolean },
+  currentSessionId: string | null
+): Promise<{ signedOutSessions: number }> => {
+  const user = await User.findById(userId).select('+password');
+  if (!user) throw new AppError('User no longer exists', 404);
+  if (!(await verifyPassword(input.currentPassword, user.password))) {
+    throw new AppError('Current password is incorrect', 400);
+  }
+  user.password = await hashPassword(input.newPassword);
+  user.passwordChangedAt = new Date();
+  await user.save();
+
+  let signedOutSessions = 0;
+  if (input.signOutOtherSessions) {
+    const res = await Session.updateMany(
+      {
+        userId,
+        revokedAt: null,
+        ...(currentSessionId ? { _id: { $ne: currentSessionId } } : {}),
+      },
+      { $set: { revokedAt: new Date() } }
+    );
+    signedOutSessions = res.modifiedCount;
+  }
+  return { signedOutSessions };
+};
+
+/** Signed-in devices (one active refresh session each). */
+export const listSessions = async (userId: string, currentSessionId: string | null) => {
+  const rows = await Session.find({ userId, revokedAt: null, expiresAt: { $gt: new Date() } })
+    .sort({ lastUsedAt: -1 })
+    .select('deviceInfo ipAddress lastUsedAt createdAt expiresAt')
+    .lean();
+  return rows.map((s) => ({
+    id: s._id.toString(),
+    device: describeDevice(s.deviceInfo),
+    userAgent: s.deviceInfo ?? null,
+    ipAddress: s.ipAddress ?? null,
+    lastUsedAt: s.lastUsedAt,
+    createdAt: s.createdAt,
+    expiresAt: s.expiresAt,
+    current: s._id.toString() === currentSessionId,
+  }));
+};
+
+export const revokeOwnSession = async (userId: string, sessionId: string): Promise<void> => {
+  const res = await Session.updateOne(
+    { _id: sessionId, userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } }
+  );
+  if (res.matchedCount === 0) throw new AppError('Session not found', 404);
+};
+
+/** "Chrome on Windows" from a user-agent string. */
+export const describeDevice = (ua?: string | null): string => {
+  if (!ua) return 'Unknown device';
+  const browser =
+    /Edg\//.test(ua) ? 'Edge'
+    : /OPR\/|Opera/.test(ua) ? 'Opera'
+    : /Chrome\//.test(ua) ? 'Chrome'
+    : /Firefox\//.test(ua) ? 'Firefox'
+    : /Safari\//.test(ua) ? 'Safari'
+    : /okhttp|Dart|axios|node|curl|PostmanRuntime/i.test(ua) ? 'App / API client'
+    : 'Browser';
+  const os =
+    /Windows/.test(ua) ? 'Windows'
+    : /Android/.test(ua) ? 'Android'
+    : /iPhone|iPad|iOS/.test(ua) ? 'iOS'
+    : /Mac OS X|Macintosh/.test(ua) ? 'macOS'
+    : /Linux/.test(ua) ? 'Linux'
+    : '';
+  return os ? `${browser} on ${os}` : browser;
 };
 
 // ---------------------------------------------------------------------------

@@ -3,6 +3,7 @@ import app from './app';
 import { connectDB, disconnectDB } from './config/db';
 import { ENV } from './config/env';
 import { expireUnpaidOnlineOrders } from './services/orderStatus.service';
+import { sendDailySummaryIfDue } from './services/staffAlert.service';
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -18,9 +19,22 @@ const startUnpaidOrderExpiry = (): void => {
   expiryTimer.unref();
 };
 
+let summaryTimer: NodeJS.Timeout | undefined;
+
+/** Emails the daily sales summary to subscribed staff once a day. */
+const startDailySummary = (): void => {
+  const run = () =>
+    sendDailySummaryIfDue()
+      .then((sent) => sent && console.log('📊 Daily summary sent'))
+      .catch((err) => console.error('Daily summary failed:', err));
+  summaryTimer = setInterval(run, 10 * 60 * 1000);
+  summaryTimer.unref();
+};
+
 const startServer = async (): Promise<Server> => {
   await connectDB();
   startUnpaidOrderExpiry();
+  startDailySummary();
 
   const server = app.listen(ENV.PORT, () => {
     console.log(`🚀 Server running on http://localhost:${ENV.PORT}`);
@@ -41,6 +55,7 @@ const shutdown = async (server: Server | undefined, signal: string): Promise<voi
   forceExit.unref();
 
   if (expiryTimer) clearInterval(expiryTimer);
+  if (summaryTimer) clearInterval(summaryTimer);
   try {
     if (server?.listening) {
       await new Promise<void>((resolve, reject) => {

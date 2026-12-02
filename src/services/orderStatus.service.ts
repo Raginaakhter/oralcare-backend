@@ -20,6 +20,7 @@ import { runInTransaction } from '../utils/transaction';
 import { generateRefundNumber, roundMoney } from '../utils/orderNumbers';
 import { releaseStock } from './inventory.service';
 import { releaseCouponUsage } from './coupon.service';
+import { releasePromotionUsage } from './promotionEngine.service';
 import { notifyOrderStatus } from './notification.service';
 
 export interface Actor {
@@ -128,12 +129,19 @@ export const transitionOrder = async (
   const restoreStock = order.stockReserved && !order.stockRestored && (isAbort || isRto);
   const releaseCoupon =
     (to === 'cancelled' || to === 'failed') && !!order.coupon?.couponId && !order.couponReleased;
+  const releasePromotions =
+    (isAbort || isRto) &&
+    !order.promotionsReleased &&
+    ((order.appliedOffers?.length ?? 0) > 0 ||
+      (order.appliedCombos?.length ?? 0) > 0 ||
+      order.items.some((i) => !!i.flashSale));
   const collectCod =
     to === 'delivered' && order.paymentMethod === 'cod' && order.paymentStatus === 'unpaid';
   const hasCapturedPayment = ['paid', 'partially_refunded'].includes(order.paymentStatus);
 
   if (restoreStock) set.stockRestored = true;
   if (releaseCoupon) set.couponReleased = true;
+  if (releasePromotions) set.promotionsReleased = true;
   if (collectCod) set.paymentStatus = 'paid';
   if ((isAbort || isRto) && !hasCapturedPayment && order.paymentStatus === 'pending') {
     set.paymentStatus = 'failed';
@@ -160,6 +168,7 @@ export const transitionOrder = async (
     );
   }
   if (releaseCoupon) await releaseCouponUsage(order.coupon!.couponId, session);
+  if (releasePromotions) await releasePromotionUsage(order, session);
 
   if (collectCod) {
     const payment = await Payment.findOneAndUpdate(
@@ -187,9 +196,10 @@ export const transitionOrder = async (
   if (isAbort || isRto) {
     if (hasCapturedPayment) {
       await createAutoRefund(order, `Order ${to}${isRto ? ' (returned undelivered)' : ''}`, actor, session);
-    } else if (order.paymentMethod === 'online') {
+    } else {
+      // Open attempts (online) and uncollected cash (COD) will never be paid now.
       await Payment.updateMany(
-        { order: order._id, status: 'pending' },
+        { order: order._id, status: { $in: ['pending', 'unpaid'] } },
         { $set: { status: 'failed', failedAt: now, failureReason: `Order ${to}` } },
         { session: session ?? undefined }
       );

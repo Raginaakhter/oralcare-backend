@@ -6,6 +6,8 @@ import { sendNotificationEmail } from './mailer.service';
 import { AppError } from '../utils/AppError';
 import { pageParams, paginated, Paginated } from '../utils/query';
 import { ENV } from '../config/env';
+import { getCustomerEventSettings } from './settings.service';
+import { renderStoredTemplate, TemplateKey, TemplateVars } from './emailTemplate.service';
 
 export interface NotifyInput {
   userId: Types.ObjectId | string;
@@ -15,10 +17,13 @@ export interface NotifyInput {
   message: string;
   orderId?: Types.ObjectId | string | null;
   data?: Record<string, unknown>;
+  /** Email wording from an editable template (in-app text stays as is). */
+  emailContent?: { subject: string; text: string } | null;
 }
 
 /**
- * Persists an in-app notification and sends an email.
+ * Persists an in-app notification and sends an email (unless the store turned
+ * that customer email off under Settings → Email & SMS).
  * Never throws: notification failures must not break order flows.
  * Call AFTER the transaction commits.
  */
@@ -33,15 +38,38 @@ export const notify = async (input: NotifyInput): Promise<void> => {
       data: input.data,
     });
     if (input.email) {
+      const events = await getCustomerEventSettings();
+      if (events[input.type] === false) return;
       await sendNotificationEmail({
         to: input.email,
-        subject: `${ENV.STORE_NAME}: ${input.title}`,
-        text: input.message,
+        subject: input.emailContent?.subject ?? `${ENV.STORE_NAME}: ${input.title}`,
+        text: input.emailContent?.text ?? input.message,
       });
     }
   } catch (err) {
     console.error('[notify] failed to deliver notification', input.type, err);
   }
+};
+
+type OrderForEmail = Pick<IOrder, '_id' | 'customer' | 'customerEmail' | 'orderNumber' | 'courier'> &
+  Partial<Pick<IOrder, 'customerName' | 'grandTotal' | 'paymentMethod' | 'currency'>>;
+
+const orderVars = (order: OrderForEmail): TemplateVars => ({
+  customer_name: order.customerName ?? '',
+  order_number: order.orderNumber,
+  order_total:
+    typeof order.grandTotal === 'number' ? `${order.currency ?? ENV.CURRENCY} ${order.grandTotal.toFixed(2)}` : '',
+  payment_method: order.paymentMethod === 'cod' ? 'Cash on delivery' : order.paymentMethod ? 'Online payment' : '',
+  tracking_code: order.courier?.trackingNumber ?? '',
+  admin_link: `${ENV.CLIENT_URL}/admin-dashboard/orders/${order._id}`,
+  store_name: ENV.STORE_NAME,
+});
+
+/** Template-based email for an order event, when that template exists. */
+const orderEmail = async (key: TemplateKey | undefined, order: OrderForEmail, extra?: string) => {
+  if (!key) return null;
+  const r = await renderStoredTemplate(key, orderVars(order)).catch(() => null);
+  return r ? { subject: r.subject, text: extra ? `${r.text}\n\n${extra}` : r.text } : null;
 };
 
 const STATUS_TEMPLATES: Partial<
@@ -59,7 +87,7 @@ const STATUS_TEMPLATES: Partial<
   refunded: { type: 'order_refunded', title: 'Order refunded', body: (n) => `Your order ${n} has been fully refunded.` },
 };
 
-export const notifyOrderPlaced = (order: IOrder): Promise<void> =>
+export const notifyOrderPlaced = async (order: IOrder): Promise<void> =>
   notify({
     userId: order.customer,
     email: order.customerEmail,
@@ -68,10 +96,18 @@ export const notifyOrderPlaced = (order: IOrder): Promise<void> =>
     message: `Thank you! Your order ${order.orderNumber} (total ${order.currency} ${order.grandTotal.toFixed(2)}) has been placed.`,
     orderId: order._id,
     data: { orderNumber: order.orderNumber, grandTotal: order.grandTotal },
+    emailContent: await orderEmail('order_placed', order),
   });
 
+const STATUS_TEMPLATE_KEYS: Partial<Record<OrderStatus, TemplateKey>> = {
+  confirmed: 'order_confirmed',
+  shipped: 'order_shipped',
+  delivered: 'order_delivered',
+  cancelled: 'order_cancelled',
+};
+
 export const notifyOrderStatus = async (
-  order: Pick<IOrder, '_id' | 'customer' | 'customerEmail' | 'orderNumber' | 'courier'>,
+  order: OrderForEmail,
   status: OrderStatus,
   customerNote?: string
 ): Promise<void> => {
@@ -90,6 +126,7 @@ export const notifyOrderStatus = async (
     message,
     orderId: order._id,
     data: { orderNumber: order.orderNumber, status },
+    emailContent: await orderEmail(STATUS_TEMPLATE_KEYS[status], order, customerNote),
   });
 };
 

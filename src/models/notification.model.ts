@@ -22,6 +22,12 @@ export const NOTIFICATION_TYPES = [
   'return_received',
   'return_completed',
   'refund_processed',
+  'pre_order_placed',
+  'pre_order_ready',
+  'pre_order_converted',
+  'pre_order_cancelled',
+  'cart_reminder',
+  'broadcast',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 

@@ -199,6 +199,20 @@ export const ENV = {
     process.env.PAYMENT_WEBHOOK_SECRET?.trim() ||
     (NODE_ENV === 'production' ? '' : 'dev-only-mock-payment-webhook-secret'),
 
+  // ---- Store settings ----
+  // Encrypts secrets saved from the Settings page (payment gateway keys, SMS key...).
+  // If empty, a key is derived from REFRESH_TOKEN_SECRET (changing that secret then
+  // makes saved secrets unreadable, so set this explicitly in production).
+  SETTINGS_ENCRYPTION_KEY: process.env.SETTINGS_ENCRYPTION_KEY?.trim() || '',
+  // Hour (0-23, Asia/Dhaka) when the daily sales summary email goes out.
+  DAILY_SUMMARY_HOUR: Math.min(23, parseNonNegativeNumber('DAILY_SUMMARY_HOUR', process.env.DAILY_SUMMARY_HOUR, 23)),
+  // Carts untouched for this long count as abandoned.
+  ABANDONED_CART_MINUTES: parsePositiveInt(
+    'ABANDONED_CART_MINUTES',
+    process.env.ABANDONED_CART_MINUTES,
+    60
+  ),
+
   // ---- Steadfast Courier ----
   STEADFAST_BASE_URL:
     process.env.STEADFAST_BASE_URL?.trim().replace(/\/+$/, '') ||

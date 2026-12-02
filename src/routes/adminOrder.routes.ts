@@ -33,6 +33,7 @@ adminOrderRouter.post('/expire-unpaid', ...manage, c.expireUnpaid);
 adminOrderRouter.get('/number/:orderNumber', ...read, c.getByNumber);
 adminOrderRouter.get('/:id', ...read, c.getOrder);
 adminOrderRouter.patch('/:id', ...manage, validateBody(updateOrderInfoSchema), c.updateInfo);
+adminOrderRouter.delete('/:id', requireAuth, requirePermission('orders:delete'), c.deleteOrder);
 adminOrderRouter.patch('/:id/confirm', ...manage, validateBody(confirmOrderSchema), c.confirm);
 adminOrderRouter.patch('/:id/status', ...manage, validateBody(updateStatusSchema), c.updateStatus);
 adminOrderRouter.patch('/:id/shipping', ...manage, validateBody(updateShippingInfoSchema), c.updateShippingInfo);

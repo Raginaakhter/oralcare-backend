@@ -22,6 +22,7 @@ import {
   adminCouponRouter,
 } from './adminOrder.routes';
 import docsRoutes from './docs.routes';
+import * as x from './extra.routes';
 import {
   adminPermissionRouter,
   adminRoleRouter,
@@ -90,6 +91,39 @@ router.use('/admin/permissions', adminPermissionRouter);
 router.use('/admin/roles', adminRoleRouter);
 router.use('/admin/users', adminUserRouter);
 router.use('/admin/customers', adminCustomerRouter);
+
+// Support, finance, promotions, operations
+router.use('/admin/contact-messages', x.adminContactRouter);
+router.use('/admin/payments', x.adminPaymentRouter);
+router.use('/admin/invoices', x.adminInvoiceRouter);
+router.use('/admin/combos', x.adminComboRouter);
+router.use('/admin/offers', x.adminOfferRouter);
+router.use('/admin/flash-sales', x.adminFlashSaleRouter);
+router.use('/admin/pre-order-products', x.adminPreOrderProductRouter);
+router.use('/admin/pre-orders', x.adminPreOrderRouter);
+router.use('/admin/expenses', x.adminExpenseRouter);
+router.use('/admin/reports', x.adminReportRouter);
+router.use('/admin/abandoned-carts', x.adminAbandonedCartRouter);
+router.use('/admin/shipments', x.adminShipmentRouter);
+router.use('/admin/shipping', x.adminShippingRouter);
+router.use('/admin/notifications', x.adminNotificationRouter);
+router.use('/admin/broadcasts', x.adminBroadcastRouter);
+router.use('/admin/notification-recipients', x.adminRecipientRouter);
+router.use('/admin/email-templates', x.adminEmailTemplateRouter);
+router.use('/admin/media', x.adminMediaRouter);
+router.use('/admin/pages', x.adminPageRouter);
+router.use('/admin/faqs', x.adminFaqRouter);
+router.use('/admin/settings', x.adminSettingsRouter);
+router.use('/admin/activity-logs', x.adminActivityRouter);
+router.use('/contact-messages', x.contactRouter);
+router.use('/combos', x.comboRouter);
+router.use('/offers', x.offerRouter);
+router.use('/flash-sales', x.flashSaleRouter);
+router.use('/pre-orders', x.preOrderRouter);
+router.use('/pre-order-products', x.preOrderProductRouter);
+router.use('/pages', x.pageRouter);
+router.use('/faqs', x.faqRouter);
+router.use('/settings', x.settingsRouter);
 
 // CMS
 router.use('/admin', adminCmsRoutes);

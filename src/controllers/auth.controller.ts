@@ -20,8 +20,15 @@ import {
   requestPasswordReset,
   verifyPasswordResetOtp,
   resetPasswordWithOtp,
+  updateProfile,
+  changePassword,
+  listSessions,
+  revokeOwnSession,
+  sessionIdForRefreshToken,
   TokenPair,
 } from '../services/auth.service';
+import { recordActivity } from '../services/activityLog.service';
+import { CUSTOMER_ROLE } from '../config/permissions.config';
 import { ENV } from '../config/env';
 
 const buildDeviceContext = (req: Request) => ({
@@ -63,6 +70,19 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   const { user, tokens } = await loginUser({ email, password }, buildDeviceContext(req));
 
   sendRefreshCookie(res, tokens);
+
+  if (user.role !== CUSTOMER_ROLE) {
+    void recordActivity({
+      actorId: user._id.toString(),
+      action: 'Signed in',
+      area: 'auth',
+      method: 'POST',
+      path: '/auth/login',
+      target: user.email,
+      ip: req.ip,
+      userAgent: req.get('user-agent'),
+    });
+  }
 
   res.json({
     success: true,
@@ -130,6 +150,51 @@ export const me = asyncHandler(async (req: Request, res: Response) => {
   const user = await User.findById(req.user.id);
   if (!user) throw new AppError('User no longer exists', 404);
   res.json({ success: true, data: { ...user.toJSON(), permissions: req.user.permissions } });
+});
+
+// ---- My profile ----
+
+const currentRefreshToken = (req: Request): string | undefined =>
+  (req.cookies as Record<string, string> | undefined)?.[REFRESH_COOKIE_NAME];
+
+export const updateMe = asyncHandler(async (req: Request, res: Response) => {
+  const { user, emailChanged, verificationToken } = await updateProfile(req.user!.id, req.body);
+  res.json(
+    includeTestToken(
+      {
+        success: true,
+        message: emailChanged ? 'Profile updated. Check your new email to verify it.' : 'Profile updated',
+        data: { ...user.toJSON(), permissions: req.user!.permissions },
+      },
+      emailChanged ? verificationToken : undefined
+    )
+  );
+});
+
+export const changeMyPassword = asyncHandler(async (req: Request, res: Response) => {
+  const currentSession = await sessionIdForRefreshToken(currentRefreshToken(req));
+  const { signedOutSessions } = await changePassword(req.user!.id, req.body, currentSession);
+  res.json({
+    success: true,
+    message: signedOutSessions
+      ? `Password changed. Signed out of ${signedOutSessions} other device(s).`
+      : 'Password changed',
+    data: { signedOutSessions },
+  });
+});
+
+export const mySessions = asyncHandler(async (req: Request, res: Response) => {
+  const currentSession = await sessionIdForRefreshToken(currentRefreshToken(req));
+  res.json({ success: true, data: await listSessions(req.user!.id, currentSession) });
+});
+
+export const revokeMySession = asyncHandler(async (req: Request, res: Response) => {
+  const id = req.params.id;
+  if (!id || !/^[a-f\d]{24}$/i.test(id)) throw new AppError('Invalid session id', 400);
+  const currentSession = await sessionIdForRefreshToken(currentRefreshToken(req));
+  await revokeOwnSession(req.user!.id, id);
+  if (id === currentSession) res.clearCookie(REFRESH_COOKIE_NAME, clearRefreshCookieOptions());
+  res.json({ success: true, message: 'Session signed out', data: { current: id === currentSession } });
 });
 
 export const verifyEmail = asyncHandler(async (req: Request, res: Response) => {
