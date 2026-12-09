@@ -107,9 +107,7 @@ export const deliverOrder = async (admin: TestUser, orderId: string): Promise<vo
   const steps: Array<() => request.Test> = [
     () => request(app).patch(`/api/v1/admin/orders/${orderId}/confirm`).set(admin.auth).send({}),
     () => setStatus(admin, orderId, 'processing'),
-    () => setStatus(admin, orderId, 'packed'),
     () => request(app).post(`/api/v1/admin/orders/${orderId}/courier`).set(admin.auth).send({ provider: 'in_house', trackingNumber: 'TRK-1' }),
-    () => setStatus(admin, orderId, 'shipped'),
     () => setStatus(admin, orderId, 'delivered'),
   ];
   for (const step of steps) {

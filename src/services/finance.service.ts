@@ -138,7 +138,7 @@ export const paymentSummary = async (q: { from?: Date; to?: Date }) => {
   const [codOutstanding] = await Payment.aggregate<{ amount: number; count: number }>([
     { $match: { method: 'cod', status: { $in: ['unpaid', 'pending'] } } },
     { $lookup: { from: 'orders', localField: 'order', foreignField: '_id', as: 'o', pipeline: [{ $project: { status: 1 } }] } },
-    { $match: { 'o.status': { $in: ['shipped', 'out_for_delivery', 'delivered'] } } },
+    { $match: { 'o.status': 'delivered' } },
     { $group: { _id: null, amount: { $sum: '$amount' }, count: { $sum: 1 } } },
   ]);
 

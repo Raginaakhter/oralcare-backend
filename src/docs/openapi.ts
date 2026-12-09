@@ -139,7 +139,7 @@ const ops: Op[] = [
   { method: 'get', path: '/orders/{id}/invoice', tag: 'Orders', summary: 'Invoice (JSON, or printable HTML with ?format=html)', auth: 'user', query: [['format', '"html" for printable invoice']], errors: [404] },
   { method: 'get', path: '/orders/{id}/summary', tag: 'Orders', summary: 'Compact order summary', auth: 'user', errors: [404] },
   { method: 'patch', path: '/orders/{id}/cancel', tag: 'Orders', summary: 'Cancel order (pending/confirmed only)', description: 'Restores stock and coupon usage. Paid online orders get a pending refund record.', auth: 'user', body: S.cancelOrderSchema, errors: [404, 409] },
-  { method: 'post', path: '/orders/{id}/cancel-request', tag: 'Orders', summary: 'Request cancellation (processing/packed)', auth: 'user', body: S.cancelOrderSchema, success: { status: 201, description: 'Submitted' }, errors: [404, 409] },
+  { method: 'post', path: '/orders/{id}/cancel-request', tag: 'Orders', summary: 'Request cancellation (processing)', auth: 'user', body: S.cancelOrderSchema, success: { status: 201, description: 'Submitted' }, errors: [404, 409] },
   { method: 'post', path: '/orders/{id}/reorder', tag: 'Orders', summary: 'Add a previous order\'s available items to cart', auth: 'user', errors: [404] },
   { method: 'post', path: '/orders/{id}/return', tag: 'Returns', summary: 'Submit return request (delivered orders, within return window)', auth: 'user', body: S.createReturnSchema, success: { status: 201, description: 'Return requested' }, errors: [400, 404, 409] },
 
@@ -191,7 +191,7 @@ const ops: Op[] = [
   { method: 'patch', path: '/admin/orders/{id}/confirm', tag: 'Admin · Orders', summary: 'Confirm pending order', description: 'Online orders must be paid first.', auth: 'orders:manage', body: S.confirmOrderSchema, errors: [404, 409] },
   {
     method: 'patch', path: '/admin/orders/{id}/status', tag: 'Admin · Orders', summary: 'Update order status (validated transitions)', auth: 'orders:manage',
-    description: 'Allowed: pending→confirmed|cancelled|failed; confirmed→processing|cancelled; processing→packed|cancelled; packed→shipped|cancelled; shipped→out_for_delivery|delivered|returned; out_for_delivery→delivered|returned; delivered→returned. "refunded" is set only by the refunds flow. Shipping requires an assigned courier. Delivered COD orders are marked paid.',
+    description: 'Allowed: pending→confirmed|cancelled|failed; confirmed→processing|cancelled; processing→delivered|returned|cancelled; delivered→returned. "refunded" is set only by the refunds flow. Courier progress is tracked on the shipment; the order stays "processing" until delivered. Delivered COD orders are marked paid.',
     body: S.updateStatusSchema, errors: [400, 404, 409],
   },
   { method: 'patch', path: '/admin/orders/{id}/shipping', tag: 'Admin · Orders', summary: 'Update shipping address / method (before shipment)', auth: 'orders:manage', body: S.updateShippingInfoSchema, errors: [404, 409] },

@@ -8,9 +8,6 @@ export const ORDER_STATUSES = [
   'pending',
   'confirmed',
   'processing',
-  'packed',
-  'shipped',
-  'out_for_delivery',
   'delivered',
   'cancelled',
   'returned',
@@ -20,18 +17,23 @@ export const ORDER_STATUSES = [
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 /**
+ * Statuses that were removed from the order flow. Old status-history rows may
+ * still contain them, so the history model keeps accepting them.
+ * Run `npm run migrate:order-statuses` to move live orders off them.
+ */
+export const LEGACY_ORDER_STATUSES = ['packed', 'shipped', 'out_for_delivery'] as const;
+
+/**
  * Allowed forward transitions. Anything not listed is rejected.
- * - `returned` from shipped/out_for_delivery = parcel came back undelivered (RTO).
+ * - `processing` covers everything from preparing the parcel until the courier delivers it.
+ * - `returned` from processing = parcel came back undelivered (RTO).
  * - `returned` from delivered = all items returned through the returns flow.
  * - `refunded` is only reachable through the refunds flow (never set directly).
  */
 export const ORDER_STATUS_TRANSITIONS: Record<OrderStatus, readonly OrderStatus[]> = {
   pending: ['confirmed', 'cancelled', 'failed'],
   confirmed: ['processing', 'cancelled'],
-  processing: ['packed', 'cancelled'],
-  packed: ['shipped', 'cancelled'],
-  shipped: ['out_for_delivery', 'delivered', 'returned'],
-  out_for_delivery: ['delivered', 'returned'],
+  processing: ['delivered', 'returned', 'cancelled'],
   delivered: ['returned', 'refunded'],
   cancelled: ['refunded'],
   returned: ['refunded'],
@@ -47,7 +49,6 @@ export const PRE_SHIPMENT_STATUSES: readonly OrderStatus[] = [
   'pending',
   'confirmed',
   'processing',
-  'packed',
 ];
 /** Customer may cancel directly. */
 export const CUSTOMER_CANCELLABLE_STATUSES: readonly OrderStatus[] = [
@@ -55,11 +56,9 @@ export const CUSTOMER_CANCELLABLE_STATUSES: readonly OrderStatus[] = [
   'confirmed',
 ];
 /** Customer must ask; staff approve/reject. */
-export const CANCEL_REQUESTABLE_STATUSES: readonly OrderStatus[] = ['processing', 'packed'];
+export const CANCEL_REQUESTABLE_STATUSES: readonly OrderStatus[] = ['processing'];
 /** Targets staff may not set via the generic status endpoint. */
 export const STAFF_FORBIDDEN_TARGETS: readonly OrderStatus[] = ['refunded'];
-/** Statuses that require a courier to be assigned first. */
-export const REQUIRES_COURIER: readonly OrderStatus[] = ['shipped'];
 /** Statuses in which an order no longer counts towards revenue. */
 export const NON_REVENUE_STATUSES: readonly OrderStatus[] = ['cancelled', 'failed'];
 
@@ -172,18 +171,20 @@ export type ShipmentStatus = (typeof SHIPMENT_STATUSES)[number];
 
 /** When a shipment reaches one of these, the order follows (if the transition is legal). */
 export const SHIPMENT_TO_ORDER_STATUS: Partial<Record<ShipmentStatus, OrderStatus>> = {
-  picked_up: 'shipped',
-  in_transit: 'shipped',
-  at_hub: 'shipped',
-  out_for_delivery: 'out_for_delivery',
   delivered: 'delivered',
   returned_to_sender: 'returned',
 };
 
+/** Shipment statuses meaning the courier has the parcel (the order's shippedAt is stamped once). */
+export const SHIPMENT_IN_TRANSIT_STATUSES: readonly ShipmentStatus[] = [
+  'picked_up',
+  'in_transit',
+  'at_hub',
+  'out_for_delivery',
+];
+
 /** When the order moves to one of these, a shipment event is recorded automatically. */
 export const ORDER_TO_SHIPMENT_STATUS: Partial<Record<OrderStatus, ShipmentStatus>> = {
-  shipped: 'in_transit',
-  out_for_delivery: 'out_for_delivery',
   delivered: 'delivered',
   returned: 'returned_to_sender',
   cancelled: 'cancelled',

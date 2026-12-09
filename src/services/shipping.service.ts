@@ -4,6 +4,7 @@ import { Shipment, IShipment } from '../models/shipment.model';
 import { Cart } from '../models/cart.model';
 import {
   SHIPMENT_TO_ORDER_STATUS,
+  SHIPMENT_IN_TRANSIT_STATUSES,
   canTransition,
   OrderStatus,
   ShipmentStatus,
@@ -17,7 +18,7 @@ import { runInTransaction } from '../utils/transaction';
 import { buildQuote, LineInput } from './pricing.service';
 import { cartToLineInputs } from './cart.service';
 import { transitionOrder, Actor } from './orderStatus.service';
-import { notifyOrderStatus } from './notification.service';
+import { notifyOrderShipped, notifyOrderStatus } from './notification.service';
 import {
   steadfastConfigured,
   createSteadfastConsignment,
@@ -25,14 +26,8 @@ import {
 } from './couriers/steadfast';
 import type { AssignCourierInput, ShipmentEventInput } from '../schemas/order.schemas';
 
-const COURIER_ASSIGNABLE: readonly OrderStatus[] = ['confirmed', 'processing', 'packed'];
-const TRACKING_EDITABLE: readonly OrderStatus[] = [
-  'confirmed',
-  'processing',
-  'packed',
-  'shipped',
-  'out_for_delivery',
-];
+const COURIER_ASSIGNABLE: readonly OrderStatus[] = ['confirmed', 'processing'];
+const TRACKING_EDITABLE: readonly OrderStatus[] = ['confirmed', 'processing'];
 
 export { listShippingMethods };
 
@@ -91,7 +86,7 @@ export const assignCourier = async (
   const current = await Order.findById(orderId);
   if (!current) throw new AppError('Order not found', 404);
   if (!COURIER_ASSIGNABLE.includes(current.status)) {
-    throw new AppError(`Courier can only be assigned to confirmed/processing/packed orders (current: "${current.status}")`, 409);
+    throw new AppError(`Courier can only be assigned to confirmed/processing orders (current: "${current.status}")`, 409);
   }
 
   let trackingNumber = input.trackingNumber;
@@ -238,6 +233,25 @@ export const addShipmentEvent = async (
     let order: IOrder | null = await Order.findById(orderId).session(session);
     if (!order) throw new AppError('Order not found', 404);
 
+    // First courier pickup: remember when the parcel left (used for delivery
+    // estimates) and tell the customer once. The order itself stays "processing".
+    let firstPickup = false;
+    if (
+      SHIPMENT_IN_TRANSIT_STATUSES.includes(input.status) &&
+      COURIER_ASSIGNABLE.includes(order.status) &&
+      !order.shippedAt
+    ) {
+      const stamped = await Order.findOneAndUpdate(
+        { _id: order._id, shippedAt: null },
+        { $set: { shippedAt: new Date() } },
+        { new: true, session }
+      );
+      if (stamped) {
+        order = stamped;
+        firstPickup = true;
+      }
+    }
+
     let changed: OrderStatus | null = null;
     const target = SHIPMENT_TO_ORDER_STATUS[input.status];
     if (input.syncOrderStatus && target && target !== order.status && canTransition(order.status, target)) {
@@ -248,10 +262,11 @@ export const addShipmentEvent = async (
       });
       changed = target;
     }
-    return { order, shipment, orderStatusChanged: changed };
+    return { order, shipment, orderStatusChanged: changed, firstPickup };
   });
+  if (res.firstPickup) await notifyOrderShipped(res.order);
   if (res.orderStatusChanged) await notifyOrderStatus(res.order, res.orderStatusChanged);
-  return res;
+  return { order: res.order, shipment: res.shipment, orderStatusChanged: res.orderStatusChanged };
 };
 
 /** Pulls the latest status from the courier API (Steadfast) and records it. */

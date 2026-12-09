@@ -11,7 +11,6 @@ import {
   canTransition,
   ORDER_STATUS_TRANSITIONS,
   PRE_SHIPMENT_STATUSES,
-  REQUIRES_COURIER,
   ORDER_TO_SHIPMENT_STATUS,
   OPEN_REFUND_STATUSES,
 } from '../config/order.config';
@@ -102,9 +101,6 @@ export const transitionOrder = async (
       allowed: ORDER_STATUS_TRANSITIONS[from],
     });
   }
-  if (REQUIRES_COURIER.includes(to) && !order.courier?.provider) {
-    throw new AppError('Assign a courier before marking the order as shipped', 409);
-  }
   if (to === 'confirmed' && order.paymentMethod === 'online' && order.paymentStatus !== 'paid') {
     throw new AppError('Online-payment orders can only be confirmed after payment is received', 409);
   }
@@ -112,7 +108,6 @@ export const transitionOrder = async (
   const now = new Date();
   const set: Record<string, unknown> = { status: to };
   if (to === 'confirmed') set.confirmedAt = now;
-  if (to === 'shipped') set.shippedAt = now;
   if (to === 'delivered') set.deliveredAt = now;
   if (to === 'cancelled') {
     set.cancelledAt = now;
@@ -124,7 +119,8 @@ export const transitionOrder = async (
     };
   }
 
-  const isRto = to === 'returned' && (from === 'shipped' || from === 'out_for_delivery');
+  // Parcel came back before delivery: same stock/payment handling as an abort.
+  const isRto = to === 'returned' && from === 'processing';
   const isAbort = (to === 'cancelled' || to === 'failed') && PRE_SHIPMENT_STATUSES.includes(from);
   const restoreStock = order.stockReserved && !order.stockRestored && (isAbort || isRto);
   const releaseCoupon =

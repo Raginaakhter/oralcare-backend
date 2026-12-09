@@ -75,7 +75,6 @@ const DEFAULTS: Record<SettingsSection, Obj> = {
       order_placed: true,
       order_confirmed: true,
       order_shipped: true,
-      order_out_for_delivery: true,
       order_delivered: true,
       order_cancelled: true,
       order_refunded: true,

@@ -77,9 +77,6 @@ const STATUS_TEMPLATES: Partial<
 > = {
   confirmed: { type: 'order_confirmed', title: 'Order confirmed', body: (n) => `Your order ${n} has been confirmed.` },
   processing: { type: 'order_processing', title: 'Order processing', body: (n) => `We are preparing your order ${n}.` },
-  packed: { type: 'order_packed', title: 'Order packed', body: (n) => `Your order ${n} is packed and ready to ship.` },
-  shipped: { type: 'order_shipped', title: 'Order shipped', body: (n) => `Your order ${n} has been shipped.` },
-  out_for_delivery: { type: 'order_out_for_delivery', title: 'Out for delivery', body: (n) => `Your order ${n} is out for delivery.` },
   delivered: { type: 'order_delivered', title: 'Order delivered', body: (n) => `Your order ${n} has been delivered. Thank you for shopping with us!` },
   cancelled: { type: 'order_cancelled', title: 'Order cancelled', body: (n) => `Your order ${n} has been cancelled.` },
   failed: { type: 'order_failed', title: 'Order failed', body: (n) => `Your order ${n} could not be completed.` },
@@ -101,9 +98,27 @@ export const notifyOrderPlaced = async (order: IOrder): Promise<void> =>
 
 const STATUS_TEMPLATE_KEYS: Partial<Record<OrderStatus, TemplateKey>> = {
   confirmed: 'order_confirmed',
-  shipped: 'order_shipped',
   delivered: 'order_delivered',
   cancelled: 'order_cancelled',
+};
+
+/**
+ * Sent once, when the courier first picks the parcel up. There is no "shipped"
+ * order status (the order stays "processing" until delivered).
+ */
+export const notifyOrderShipped = async (order: OrderForEmail): Promise<void> => {
+  let message = `Your order ${order.orderNumber} has been handed to the courier.`;
+  if (order.courier?.trackingNumber) message += ` Tracking number: ${order.courier.trackingNumber}.`;
+  await notify({
+    userId: order.customer,
+    email: order.customerEmail,
+    type: 'order_shipped',
+    title: 'Order on its way',
+    message,
+    orderId: order._id,
+    data: { orderNumber: order.orderNumber },
+    emailContent: await orderEmail('order_shipped', order),
+  });
 };
 
 export const notifyOrderStatus = async (
@@ -114,9 +129,6 @@ export const notifyOrderStatus = async (
   const tpl = STATUS_TEMPLATES[status];
   if (!tpl) return;
   let message = tpl.body(order.orderNumber);
-  if (status === 'shipped' && order.courier?.trackingNumber) {
-    message += ` Tracking number: ${order.courier.trackingNumber}.`;
-  }
   if (customerNote) message += ` ${customerNote}`;
   await notify({
     userId: order.customer,

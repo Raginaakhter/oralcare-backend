@@ -353,26 +353,27 @@ describe('Admin order lifecycle', () => {
     const placed = await buyNow(customer, product._id.toString(), 1);
     const id = placed.body.data._id;
 
-    expect((await setStatus(admin, id, 'shipped')).status).toBe(409); // pending → shipped illegal
+    expect((await setStatus(admin, id, 'delivered')).status).toBe(409); // pending → delivered illegal
+    expect((await setStatus(admin, id, 'shipped')).status).toBe(400); // removed status
     expect((await setStatus(admin, id, 'refunded')).status).toBe(400); // refunds flow only
 
     expect((await request(app).patch(`${api}/admin/orders/${id}/confirm`).set(admin.auth).send({ note: 'Phone verified' })).status).toBe(200);
     expect((await setStatus(admin, id, 'processing')).status).toBe(200);
-    expect((await setStatus(admin, id, 'packed')).status).toBe(200);
-
-    const noCourier = await setStatus(admin, id, 'shipped');
-    expect(noCourier.status).toBe(409);
-    expect(noCourier.body.message).toMatch(/courier/);
 
     const courier = await request(app).post(`${api}/admin/orders/${id}/courier`).set(admin.auth).send({ provider: 'steadfast', courierName: 'Steadfast' });
     expect(courier.status).toBe(200);
     const tracking = await request(app).patch(`${api}/admin/orders/${id}/tracking`).set(admin.auth).send({ trackingNumber: 'SF123456' });
     expect(tracking.status).toBe(200);
 
-    expect((await setStatus(admin, id, 'shipped', { customerNote: 'On its way!' })).status).toBe(200);
+    // Courier progress lives on the shipment; the order stays "processing".
+    const pickup = await request(app).post(`${api}/admin/orders/${id}/shipment/events`).set(admin.auth).send({ status: 'picked_up' });
+    expect(pickup.status).toBe(201);
+    expect(pickup.body.data.orderStatusChanged).toBeNull();
+    expect(pickup.body.data.order.status).toBe('processing');
+    expect(pickup.body.data.order.shippedAt).toBeTruthy();
     const ofd = await request(app).post(`${api}/admin/orders/${id}/shipment/events`).set(admin.auth).send({ status: 'out_for_delivery', location: 'Dhanmondi hub' });
     expect(ofd.status).toBe(201);
-    expect(ofd.body.data.orderStatusChanged).toBe('out_for_delivery');
+    expect(ofd.body.data.orderStatusChanged).toBeNull();
     expect((await setStatus(admin, id, 'delivered')).status).toBe(200);
 
     const details = await request(app).get(`${api}/admin/orders/${id}`).set(admin.auth);
@@ -380,14 +381,15 @@ describe('Admin order lifecycle', () => {
     expect(details.body.data.order.paymentStatus).toBe('paid'); // COD collected
     expect(details.body.data.payments[0].status).toBe('paid');
     expect(details.body.data.statusHistory.map((h: { toStatus: string }) => h.toStatus)).toEqual([
-      'pending', 'confirmed', 'processing', 'packed', 'shipped', 'out_for_delivery', 'delivered',
+      'pending', 'confirmed', 'processing', 'delivered',
     ]);
     expect(details.body.data.statusHistory[1].changedBy.email).toBeDefined();
     expect(details.body.data.shipment.events.length).toBeGreaterThanOrEqual(4);
 
     expect((await setStatus(admin, id, 'processing')).status).toBe(409);
 
-    for (const t of ['order_confirmed', 'order_processing', 'order_shipped', 'order_out_for_delivery', 'order_delivered']) {
+    // order_shipped is sent once, on courier pickup (out_for_delivery does not repeat it).
+    for (const t of ['order_confirmed', 'order_processing', 'order_shipped', 'order_delivered']) {
       expect(await Notification.countDocuments({ user: customer.id, type: t })).toBe(1);
     }
 
