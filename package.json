@@ -15,7 +15,8 @@
     "seed:catalog": "tsx scripts/seedCatalog.ts",
     "seed:content": "tsx scripts/seedContent.ts",
     "import:oralcarebd": "tsx scripts/importOralcarebd.ts",
-    "migrate:order-statuses": "tsx scripts/migrateOrderStatuses.ts"
+    "migrate:order-statuses": "tsx scripts/migrateOrderStatuses.ts",
+    "migrate:uploads-to-cloudinary": "tsx scripts/migrateUploadsToCloudinary.ts"
   },
   "keywords": [
     "nodejs",

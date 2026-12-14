@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { imageRef } from './shared.schemas';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Must be a valid ObjectId');
 const url2048 = z.string().url().max(2048);
@@ -16,9 +17,9 @@ export const createBannerSchema = z
     title: z.string().trim().min(1).max(250),
     subtitle: z.string().trim().max(250).optional(),
     description: z.string().trim().max(2000).optional(),
-    desktopImage: url2048.optional(),
-    mobileImage: url2048.optional(),
-    backgroundImage: url2048.optional(),
+    desktopImage: imageRef.optional(),
+    mobileImage: imageRef.optional(),
+    backgroundImage: imageRef.optional(),
     imageAlt: z.string().trim().max(250).optional(),
     buttonText: z.string().trim().max(100).optional(),
     buttonLink: z.string().trim().max(2048).optional(),
@@ -49,9 +50,9 @@ export const updateBannerSchema = z
     title: z.string().trim().min(1).max(250).optional(),
     subtitle: z.string().trim().max(250).optional(),
     description: z.string().trim().max(2000).optional(),
-    desktopImage: url2048.nullable().optional(),
-    mobileImage: url2048.nullable().optional(),
-    backgroundImage: url2048.nullable().optional(),
+    desktopImage: imageRef.nullable().optional(),
+    mobileImage: imageRef.nullable().optional(),
+    backgroundImage: imageRef.nullable().optional(),
     imageAlt: z.string().trim().max(250).optional(),
     buttonText: z.string().trim().max(100).optional(),
     buttonLink: z.string().trim().max(2048).optional(),
@@ -92,7 +93,7 @@ export const reorderSchema = z.object({
 // ─── Footer settings ───────────────────────────────────────
 export const updateFooterSettingsSchema = z
   .object({
-    logo: url2048.optional(),
+    logo: imageRef.optional(),
     description: z.string().max(2000).optional(),
     backgroundColor: hexColor.optional(),
     textColor: hexColor.optional(),
@@ -154,7 +155,7 @@ const SOCIAL_PLATFORMS = [
 export const createSocialLinkSchema = z.object({
   platform: z.enum(SOCIAL_PLATFORMS),
   url: z.string().trim().min(1).max(2048).url(),
-  customIcon: url2048.optional(),
+  customIcon: imageRef.optional(),
   displayOrder: z.number().int().min(0).default(0),
   isActive: z.boolean().default(true),
 });
@@ -163,7 +164,7 @@ export const updateSocialLinkSchema = z
   .object({
     platform: z.enum(SOCIAL_PLATFORMS).optional(),
     url: z.string().trim().min(1).max(2048).url().optional(),
-    customIcon: url2048.optional(),
+    customIcon: imageRef.optional(),
     displayOrder: z.number().int().min(0).optional(),
     isActive: z.boolean().optional(),
   })
@@ -174,7 +175,7 @@ export const updateSocialLinkSchema = z
 // ─── Payment logos ─────────────────────────────────────────
 export const createPaymentLogoSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  imageUrl: url2048,
+  imageUrl: imageRef,
   altText: z.string().trim().max(250).optional(),
   displayOrder: z.number().int().min(0).default(0),
   isActive: z.boolean().default(true),
@@ -183,7 +184,7 @@ export const createPaymentLogoSchema = z.object({
 export const updatePaymentLogoSchema = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
-    imageUrl: url2048.optional(),
+    imageUrl: imageRef.optional(),
     altText: z.string().trim().max(250).optional(),
     displayOrder: z.number().int().min(0).optional(),
     isActive: z.boolean().optional(),

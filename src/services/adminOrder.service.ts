@@ -299,23 +299,24 @@ export const deleteOrder = async (id: string): Promise<{ id: string; orderNumber
     if (order.stockReserved && !order.stockRestored) {
       throw new AppError('The stock for this order has not been put back yet, so it cannot be deleted', 409);
     }
-    const [refunds, returns, paid] = await Promise.all([
-      Refund.countDocuments({ order: order._id }).session(session),
-      OrderReturn.countDocuments({ order: order._id }).session(session),
-      Payment.countDocuments({ order: order._id, status: { $in: ['paid', 'partially_refunded', 'refunded'] } }).session(session),
-    ]);
+    // Sequential: operations sharing a transaction session must not run in parallel.
+    const refunds = await Refund.countDocuments({ order: order._id }).session(session);
+    const returns = await OrderReturn.countDocuments({ order: order._id }).session(session);
+    const paid = await Payment.countDocuments({
+      order: order._id,
+      status: { $in: ['paid', 'partially_refunded', 'refunded'] },
+    }).session(session);
     if (refunds || returns || paid) {
       throw new AppError('This order has payments, refunds or returns on record, so it is kept for your accounts', 409);
     }
 
     const opts = { session: session ?? undefined };
-    await Promise.all([
-      OrderStatusHistory.deleteMany({ order: order._id }, opts),
-      Payment.deleteMany({ order: order._id }, opts),
-      PaymentTransaction.deleteMany({ order: order._id }, opts),
-      Shipment.deleteMany({ order: order._id }, opts),
-      Notification.deleteMany({ order: order._id }, opts),
-    ]);
+    // Sequential: operations sharing a transaction session must not run in parallel.
+    await OrderStatusHistory.deleteMany({ order: order._id }, opts);
+    await Payment.deleteMany({ order: order._id }, opts);
+    await PaymentTransaction.deleteMany({ order: order._id }, opts);
+    await Shipment.deleteMany({ order: order._id }, opts);
+    await Notification.deleteMany({ order: order._id }, opts);
     await Order.deleteOne({ _id: order._id }, opts);
     return { id: order._id.toString(), orderNumber: order.orderNumber };
   });

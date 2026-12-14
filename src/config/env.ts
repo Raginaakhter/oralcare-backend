@@ -102,7 +102,9 @@ export const ENV = {
   NODE_ENV,
   MONGODB_URI: requireEnv('MONGODB_URI', process.env.MONGODB_URI),
   MONGODB_URI_TEST: process.env.MONGODB_URI_TEST?.trim() || '',
-  CLIENT_URL: process.env.CLIENT_URL?.trim() || 'http://localhost:3000',
+  // Defaults: the live storefront in production, the local Next.js dev server otherwise.
+  CLIENT_URL:
+    process.env.CLIENT_URL?.trim() || (NODE_ENV === 'production' ? 'https://oralcarebd.com' : 'http://localhost:3000'),
   // Extra allowed browser origins, comma-separated (e.g. https://oralcarebd.com,https://www.oralcarebd.com).
   CORS_ORIGINS: (process.env.CORS_ORIGINS ?? '')
     .split(',')
@@ -149,10 +151,26 @@ export const ENV = {
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY?.trim() || '',
   CLAUDE_MODEL: process.env.CLAUDE_MODEL?.trim() || 'claude-opus-5-5',
 
+  /**
+   * Absolute folder for uploaded images (banner/, product/, ...). Keep it outside
+   * the frontend and backend code folders on the server so deploys never touch it,
+   * e.g. /var/www/oralcarebd/uploads. Empty = <backend folder>/uploads.
+   */
+  UPLOAD_DIR: process.env.UPLOAD_DIR?.trim() || '',
+
+  /**
+   * Cloudinary image hosting. When all three are set, every upload is stored on
+   * Cloudinary (under CLOUDINARY_FOLDER/uploads/<category>/) instead of UPLOAD_DIR.
+   */
+  CLOUDINARY_CLOUD_NAME: process.env.CLOUDINARY_CLOUD_NAME?.trim() || '',
+  CLOUDINARY_API_KEY: process.env.CLOUDINARY_API_KEY?.trim() || '',
+  CLOUDINARY_API_SECRET: process.env.CLOUDINARY_API_SECRET?.trim() || '',
+  CLOUDINARY_FOLDER: (process.env.CLOUDINARY_FOLDER?.trim() || 'oralcarebd').replace(/^\/+|\/+$/g, ''),
+
   // ---- Orders / store ----
   API_PUBLIC_URL:
     process.env.API_PUBLIC_URL?.trim().replace(/\/+$/, '') ||
-    `http://localhost:${PORT}`,
+    (NODE_ENV === 'production' ? 'https://api.oralcarebd.com' : `http://localhost:${PORT}`),
   STORE_NAME: process.env.STORE_NAME?.trim() || 'OralCare',
   STORE_EMAIL: process.env.STORE_EMAIL?.trim() || '',
   STORE_PHONE: process.env.STORE_PHONE?.trim() || '',

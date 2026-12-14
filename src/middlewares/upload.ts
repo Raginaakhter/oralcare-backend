@@ -4,6 +4,7 @@ import fs from 'fs';
 import multer, { FileFilterCallback } from 'multer';
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../utils/AppError';
+import { ENV, isTest } from '../config/env';
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -23,13 +24,33 @@ const EXT_BY_MIME: Record<string, string> = {
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 
-const UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads');
+/**
+ * Fixed upload folder: UPLOAD_DIR if set, else <backend folder>/uploads.
+ * Never based on process.cwd(), which changes with the folder the server is
+ * started from (pm2/systemd), and that made uploads land in the wrong place.
+ */
+const BACKEND_ROOT = path.resolve(__dirname, '..', '..'); // src/middlewares or dist/middlewares → backend root
+const UPLOAD_ROOT = path.resolve(ENV.UPLOAD_DIR || path.join(BACKEND_ROOT, 'uploads'));
 const CATEGORIES = ['banner', 'footer', 'product', 'return', 'content'] as const;
 export type UploadCategory = (typeof CATEGORIES)[number];
 
+/** Best effort: a folder owned by another user can't be chmod-ed, which must not stop the server. */
+const chmodQuiet = (p: string, mode: number): void => {
+  try {
+    fs.chmodSync(p, mode);
+  } catch {
+    /* ignore */
+  }
+};
+
+// World-readable (755 folders / 644 files) so nginx can also serve them directly.
 for (const c of CATEGORIES) {
-  fs.mkdirSync(path.join(UPLOAD_ROOT, c), { recursive: true });
+  const dir = path.join(UPLOAD_ROOT, c);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+  chmodQuiet(dir, 0o755);
 }
+chmodQuiet(UPLOAD_ROOT, 0o755);
+if (!isTest) console.log(`[uploads] storing files in ${UPLOAD_ROOT}`);
 
 export const uploadRoot = UPLOAD_ROOT;
 
@@ -84,7 +105,10 @@ export const handleMulter =
   (uploader: (req: Request, res: Response, cb: (err?: unknown) => void) => void) =>
   (req: Request, res: Response, next: NextFunction): void => {
     uploader(req, res, (err?: unknown) => {
-      if (!err) return next();
+      if (!err) {
+        for (const f of uploadedFiles(req)) chmodQuiet(f.path, 0o644);
+        return next();
+      }
       if (err instanceof multer.MulterError) {
         const message =
           err.code === 'LIMIT_FILE_SIZE'

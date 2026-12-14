@@ -8,8 +8,8 @@
  * so re-running updates instead of duplicating. Nothing is deleted.
  *
  * Banner images must be absolute URLs (the banner API validates that), so they
- * use SEED_IMAGE_BASE — the storefront origin serving /public/images:
- *   SEED_IMAGE_BASE=https://oralcarebd.com npm run seed:content
+ * use the storefront origin serving /public/images (default: the live site).
+ * Override with SEED_IMAGE_BASE=<origin> npm run seed:content
  */
 import { Types } from 'mongoose';
 import { connectDB, disconnectDB } from '../src/config/db';
@@ -20,7 +20,7 @@ import { FooterSection } from '../src/models/footerSection.model';
 import { FooterSettings } from '../src/models/footerSettings.model';
 import blogPosts from './seed-data/blogPosts.json';
 
-const IMAGE_BASE = (process.env.SEED_IMAGE_BASE ?? 'http://localhost:3000').replace(/\/+$/, '');
+const IMAGE_BASE = (process.env.SEED_IMAGE_BASE?.trim() || 'https://oralcarebd.com').replace(/\/+$/, '');
 const abs = (path: string) => `${IMAGE_BASE}${path}`;
 const DAY = 86_400_000;
 

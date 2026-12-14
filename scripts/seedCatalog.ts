@@ -6,8 +6,8 @@
  * Stock is only set when a product is first created (later runs keep live stock).
  *
  * Images point at files in the frontend's public/ folder. The API validators
- * require absolute URLs, so set SEED_IMAGE_BASE to the storefront origin:
- *   SEED_IMAGE_BASE=https://oralcarebd.com npm run seed:catalog
+ * require absolute URLs, so they use the storefront origin (default: the live site).
+ * Override with SEED_IMAGE_BASE=<origin> npm run seed:catalog
  */
 import { connectDB, disconnectDB } from '../src/config/db';
 import { Category } from '../src/models/category.model';
@@ -15,7 +15,7 @@ import { Brand } from '../src/models/brand.model';
 import { Product } from '../src/models/product.model';
 import { User } from '../src/models/user.model';
 
-const IMAGE_BASE = (process.env.SEED_IMAGE_BASE ?? 'http://localhost:3000').replace(/\/+$/, '');
+const IMAGE_BASE = (process.env.SEED_IMAGE_BASE?.trim() || 'https://oralcarebd.com').replace(/\/+$/, '');
 const img = (file: string) => `${IMAGE_BASE}/images/products/${file}`;
 
 const CATEGORIES = [

@@ -12,6 +12,7 @@ import { FooterSection } from '../src/models/footerSection.model';
 import { SocialLink } from '../src/models/socialLink.model';
 import { PaymentLogo } from '../src/models/paymentLogo.model';
 import { MediaAsset } from '../src/models/mediaAsset.model';
+import { uploadRoot } from '../src/middlewares/upload';
 import { bannerCache, footerCache } from '../src/utils/cache';
 import { seedAdmin, seedCustomer } from './productHelpers';
 
@@ -75,6 +76,19 @@ describe('Banner CRUD', () => {
       .set(authHeader(admin.accessToken))
       .send({ subtitle: 'Up to 50% off' });
     expect(upd.body.data.subtitle).toBe('Up to 50% off');
+
+    // Uploaded images are stored as host-independent /uploads/... paths.
+    const rel = await request(app)
+      .put(`/api/v1/admin/banners/${id}`)
+      .set(authHeader(admin.accessToken))
+      .send({ desktopImage: '/uploads/banner/summer.jpg' });
+    expect(rel.status).toBe(200);
+    expect(rel.body.data.desktopImage).toBe('/uploads/banner/summer.jpg');
+    const bad = await request(app)
+      .put(`/api/v1/admin/banners/${id}`)
+      .set(authHeader(admin.accessToken))
+      .send({ desktopImage: 'not a url' });
+    expect(bad.status).toBe(400);
 
     const del = await request(app)
       .delete(`/api/v1/admin/banners/${id}`)
@@ -421,12 +435,7 @@ describe('Image upload', () => {
     expect(upload.status).toBe(201);
     expect(upload.body.data.url).toMatch(/^\/uploads\/banner\//);
 
-    const stored = path.resolve(
-      process.cwd(),
-      'uploads',
-      'banner',
-      path.basename(upload.body.data.url)
-    );
+    const stored = path.join(uploadRoot, 'banner', path.basename(upload.body.data.url));
     expect(fs.existsSync(stored)).toBe(true);
 
     const del = await request(app)

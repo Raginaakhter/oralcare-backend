@@ -1,3 +1,4 @@
+import path from 'path';
 import express, { Application } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -10,11 +11,16 @@ import { activityLogger } from './middlewares/activityLogger';
 import { ENV, isProd, isTest } from './config/env';
 import { uploadRoot } from './middlewares/upload';
 import { AppError } from './utils/AppError';
+import { cloudinaryConfigured, publicIdForUpload } from './services/cloudinary.service';
 
 const app: Application = express();
 
+/** /uploads/<public folder>/<file>: the images that may be served from Cloudinary. */
+const PUBLIC_UPLOAD = /^\/(banner|product|footer|content)\/([\w-]+\.(?:jpe?g|png|webp|gif|svg))$/i;
+
 const allowedOrigins = new Set(
-  [ENV.CLIENT_URL, ...ENV.CORS_ORIGINS, 'http://localhost:3000']
+  // Local dev origins are only accepted outside production (DEV_LOCAL_ORIGIN below).
+  [ENV.CLIENT_URL, ...ENV.CORS_ORIGINS]
     .filter(Boolean)
     .map((o) => o.replace(/\/+$/, ''))
 );
@@ -65,7 +71,18 @@ app.use(
     fallthrough: true,
     maxAge: '7d',
     index: false,
-  })
+  }),
+  // Not on this server's disk: send public storefront images to their Cloudinary
+  // copy (scripts/migrateUploadsToCloudinary.ts). Private folders (return/) never redirect.
+  (req, res, next) => {
+    const m = req.path.match(PUBLIC_UPLOAD);
+    if (!m || !cloudinaryConfigured()) return next();
+    const rel = `${m[1]}/${m[2]}`;
+    res.redirect(
+      302,
+      `https://res.cloudinary.com/${ENV.CLOUDINARY_CLOUD_NAME}/image/upload/${publicIdForUpload(rel)}${path.extname(rel)}`
+    );
+  }
 );
 
 app.get('/', (_req, res) => {

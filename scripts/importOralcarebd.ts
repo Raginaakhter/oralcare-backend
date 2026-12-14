@@ -23,13 +23,14 @@ import { Category } from '../src/models/category.model';
 import { Brand } from '../src/models/brand.model';
 import { Product } from '../src/models/product.model';
 import { MediaAsset } from '../src/models/mediaAsset.model';
+import { uploadRoot } from '../src/middlewares/upload';
 import { User } from '../src/models/user.model';
 
 const SOURCE = 'https://oralcarebd.com';
 const COUNT = Number(process.env.IMPORT_COUNT ?? 16);
 const APPLY = process.argv.includes('--apply');
 const DEFAULT_STOCK = 20;
-const UPLOAD_DIR = path.resolve(process.cwd(), 'uploads', 'product');
+const UPLOAD_DIR = path.join(uploadRoot, 'product');
 
 interface WcTerm { id: number; name: string; slug: string }
 interface WcProduct {

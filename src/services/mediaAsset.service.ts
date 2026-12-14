@@ -4,6 +4,12 @@ import { pageParams, paginated, Paginated } from '../utils/query';
 import { MediaAsset, IMediaAsset, MediaCategory } from '../models/mediaAsset.model';
 import { AppError } from '../utils/AppError';
 import { safeDeleteUpload, UploadCategory } from '../middlewares/upload';
+import {
+  cloudinaryConfigured,
+  destroyFromCloudinary,
+  publicIdForUpload,
+  uploadFileToCloudinary,
+} from './cloudinary.service';
 
 export interface SavedUpload {
   filename: string;
@@ -13,21 +19,52 @@ export interface SavedUpload {
   size: number;
 }
 
+/** `path` prefix for assets stored on Cloudinary (the rest is the public id). */
+const CLOUD_PREFIX = 'cloudinary:';
+
+/**
+ * Records a file multer just saved. With Cloudinary configured the file is moved
+ * there (and removed from local disk), so the stored URL is the permanent
+ * https://res.cloudinary.com/... address; otherwise it stays in UPLOAD_DIR and is
+ * served from /uploads/...
+ */
 export const recordUpload = async (
   file: Express.Multer.File,
   category: UploadCategory,
   actorId?: string
 ): Promise<IMediaAsset> => {
   const relPath = `${category}/${file.filename}`;
+  let url = `/uploads/${relPath}`;
+  let storedPath = relPath;
+  if (cloudinaryConfigured()) {
+    try {
+      const up = await uploadFileToCloudinary(file.path, publicIdForUpload(relPath), file.mimetype);
+      url = up.secureUrl;
+      storedPath = `${CLOUD_PREFIX}${up.publicId}`;
+    } finally {
+      await safeDeleteUpload(relPath).catch(() => false);
+    }
+  }
   return MediaAsset.create({
     filename: file.filename,
-    url: `/uploads/${relPath}`,
-    path: relPath,
+    url,
+    path: storedPath,
     mimeType: file.mimetype,
     size: file.size,
     category: category as MediaCategory,
     uploadedBy: actorId ? new Types.ObjectId(actorId) : undefined,
   });
+};
+
+/** Removes the stored file: Cloudinary asset, local file, or (legacy) both copies. */
+const removeStoredFile = async (storedPath: string): Promise<void> => {
+  if (storedPath.startsWith(CLOUD_PREFIX)) {
+    await destroyFromCloudinary(storedPath.slice(CLOUD_PREFIX.length));
+    return;
+  }
+  await safeDeleteUpload(storedPath);
+  // Legacy local uploads were copied to Cloudinary by scripts/migrateUploadsToCloudinary.ts.
+  if (cloudinaryConfigured()) await destroyFromCloudinary(publicIdForUpload(storedPath)).catch(() => false);
 };
 
 /** Dashboard folder names → stored upload categories. */
@@ -89,20 +126,21 @@ export const deleteMediaAsset = async (
   const asset = await MediaAsset.findById(id);
   if (!asset) throw new AppError('Media asset not found', 404);
   if (!mayDelete(asset.category)) throw new AppError('Forbidden', 403);
-  await safeDeleteUpload(asset.path);
+  await removeStoredFile(asset.path);
   await asset.deleteOne();
 };
 
 /**
- * Deletes the uploaded file behind a URL such as /uploads/product/x.jpg (or
- * https://api.host/uploads/product/x.jpg). URLs that aren't our uploads are ignored.
+ * Deletes the uploaded file behind a URL: a Cloudinary URL we stored, or a legacy
+ * /uploads/product/x.jpg (also https://api.host/uploads/...). URLs that aren't our
+ * uploads are ignored.
  */
 export const deleteUploadByUrl = async (url: string | undefined): Promise<boolean> => {
-  const m = url?.match(/\/uploads\/([a-z]+\/[\w.-]+)$/i);
-  if (!m) return false;
-  const asset = await MediaAsset.findOne({ path: m[1] });
+  if (!url) return false;
+  const m = url.match(/\/uploads\/([a-z]+\/[\w.-]+)$/i);
+  const asset = await MediaAsset.findOne(m && !/res\.cloudinary\.com/i.test(url) ? { path: m[1] } : { url });
   if (!asset) return false;
-  await safeDeleteUpload(asset.path);
+  await removeStoredFile(asset.path);
   await asset.deleteOne();
   return true;
 };

@@ -108,10 +108,11 @@ export const priceLines = async (
 ): Promise<{ lines: PricedLine[]; issues: LineIssue[] }> => {
   const merged = mergeLines(inputs);
   const ids = [...new Set(merged.map((l) => l.productId))];
-  const [products, flash] = await Promise.all([
-    Product.find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } }).session(opts.session ?? null),
-    opts.noPromotions ? Promise.resolve(new Map()) : liveFlashSalesFor(ids, opts.session ?? null),
-  ]);
+  // Sequential: operations sharing a transaction session must not run in parallel.
+  const products = await Product.find({ _id: { $in: ids.map((id) => new Types.ObjectId(id)) } }).session(
+    opts.session ?? null
+  );
+  const flash = opts.noPromotions ? new Map() : await liveFlashSalesFor(ids, opts.session ?? null);
   const byId = new Map(products.map((p) => [p._id.toString(), p]));
   // Units already priced at a flash-sale price in this cart, per sale.
   const flashUsed = new Map<string, number>();

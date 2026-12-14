@@ -131,10 +131,9 @@ export const evaluatePromotions = async (
   session: ClientSession | null = null
 ): Promise<PromotionResult> => {
   if (!lines.length) return { ...EMPTY_PROMOTIONS };
-  const [combos, offers] = await Promise.all([
-    Combo.find(liveFilter()).sort({ displayOrder: 1 }).session(session).lean<ICombo[]>(),
-    Offer.find(liveFilter()).session(session).lean<IOffer[]>(),
-  ]);
+  // Sequential: operations sharing a transaction session must not run in parallel.
+  const combos = await Combo.find(liveFilter()).sort({ displayOrder: 1 }).session(session).lean<ICombo[]>();
+  const offers = await Offer.find(liveFilter()).session(session).lean<IOffer[]>();
 
   // Units still free to take part in a promotion, per line.
   const remaining = new Map(lines.map((l) => [lineKey(l), l.flashSaleId ? 0 : l.quantity]));
