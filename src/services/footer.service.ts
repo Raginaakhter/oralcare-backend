@@ -113,7 +113,7 @@ export const updateSocialLink = async (
   id: string,
   input: UpdateSocialLinkInput
 ): Promise<ISocialLink> => {
-  const link = await SocialLink.findByIdAndUpdate(id, { $set: input }, { new: true });
+  const link = await SocialLink.findByIdAndUpdate(id, { $set: input }, { returnDocument: 'after' });
   if (!link) throw new AppError('Social link not found', 404);
   invalidate();
   return link;
@@ -158,7 +158,7 @@ export const updatePaymentLogo = async (
   id: string,
   input: UpdatePaymentLogoInput
 ): Promise<IPaymentLogo> => {
-  const logo = await PaymentLogo.findByIdAndUpdate(id, { $set: input }, { new: true });
+  const logo = await PaymentLogo.findByIdAndUpdate(id, { $set: input }, { returnDocument: 'after' });
   if (!logo) throw new AppError('Payment logo not found', 404);
   invalidate();
   return logo;
@@ -209,7 +209,7 @@ export const getPublicFooter = async (): Promise<PublicFooterPayload> => {
 
   const settings: Record<string, unknown> = {};
   if (settingsDoc) {
-    const json = settingsDoc.toJSON() as Record<string, unknown>;
+    const json = settingsDoc.toJSON<Record<string, unknown>>();
     for (const f of PUBLIC_SETTINGS_FIELDS) {
       if (json[f] !== undefined) settings[f] = json[f];
     }
@@ -218,7 +218,7 @@ export const getPublicFooter = async (): Promise<PublicFooterPayload> => {
   // Strip inactive links inside active sections for public consumers.
   interface PublicLink { isActive: boolean; displayOrder: number }
   const publicSections = sections.map((s) => {
-    const json = s.toJSON() as Record<string, unknown>;
+    const json = s.toJSON<Record<string, unknown>>();
     const links = (json.links as PublicLink[])
       .filter((l) => l.isActive)
       .sort((a, b) => a.displayOrder - b.displayOrder);

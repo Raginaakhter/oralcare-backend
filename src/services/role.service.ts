@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Role } from '../models/role.model';
 import { User, IUser } from '../models/user.model';
 import {
@@ -199,7 +199,7 @@ export const listUsers = async (q: {
   limit?: number;
 }): Promise<Paginated<Record<string, unknown>>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IUser> = {};
+  const filter: QueryFilter<IUser> = {};
   if (q.role) filter.role = q.role;
   else if (q.type === 'staff') filter.role = { $ne: CUSTOMER_ROLE };
   else if (q.type === 'customer') filter.role = CUSTOMER_ROLE;

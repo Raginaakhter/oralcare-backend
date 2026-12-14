@@ -131,7 +131,7 @@ export const rotateRefreshToken = async (
   const claimed = await Session.findOneAndUpdate(
     { tokenHash, revokedAt: null, expiresAt: { $gt: now } },
     { $set: { revokedAt: now, lastUsedAt: now } },
-    { new: false }
+    { returnDocument: 'before' }
   );
 
   if (claimed) {
@@ -442,7 +442,7 @@ const checkResetOtp = async (email: string, otp: string, consume: boolean) => {
   const record = await VerificationToken.findOneAndUpdate(
     { _id: latest._id, usedAt: null, attempts: { $lt: OTP_MAX_ATTEMPTS } },
     { $inc: { attempts: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!record) {
     const current = await VerificationToken.findById(latest._id).select('attempts');

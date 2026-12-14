@@ -389,7 +389,7 @@ describe('Admin order lifecycle', () => {
     expect((await setStatus(admin, id, 'processing')).status).toBe(409);
 
     // order_shipped is sent once, on courier pickup (out_for_delivery does not repeat it).
-    for (const t of ['order_confirmed', 'order_processing', 'order_shipped', 'order_delivered']) {
+    for (const t of ['order_confirmed', 'order_processing', 'order_shipped', 'order_delivered'] as const) {
       expect(await Notification.countDocuments({ user: customer.id, type: t })).toBe(1);
     }
 

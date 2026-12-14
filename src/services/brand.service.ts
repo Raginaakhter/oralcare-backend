@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Brand, IBrand } from '../models/brand.model';
 import { Product } from '../models/product.model';
 import { AppError } from '../utils/AppError';
@@ -7,7 +7,7 @@ import { escapeRegex } from '../utils/escapeRegex';
 import { CreateBrandInput, UpdateBrandInput } from '../schemas/product.schemas';
 
 const slugExists = async (slug: string, excludeId?: string): Promise<boolean> => {
-  const q: FilterQuery<IBrand> = { slug };
+  const q: QueryFilter<IBrand> = { slug };
   if (excludeId) q._id = { $ne: new Types.ObjectId(excludeId) };
   return (await Brand.exists(q)) !== null;
 };
@@ -36,7 +36,7 @@ export const listBrands = async (
 }> => {
   const page = Math.max(1, Math.floor(query.page ?? 1));
   const pageSize = Math.min(200, Math.max(1, Math.floor(query.limit ?? 50)));
-  const filter: FilterQuery<IBrand> = {};
+  const filter: QueryFilter<IBrand> = {};
 
   if (!isAdmin) filter.isActive = true;
   else if (typeof query.isActive === 'boolean') filter.isActive = query.isActive;
@@ -66,7 +66,7 @@ export const listBrands = async (
 const isObjectIdString = (s: string): boolean => /^[a-f\d]{24}$/i.test(s);
 
 export const findBrandByIdOrSlug = async (idOrSlug: string): Promise<IBrand> => {
-  const filter: FilterQuery<IBrand> = isObjectIdString(idOrSlug)
+  const filter: QueryFilter<IBrand> = isObjectIdString(idOrSlug)
     ? { _id: idOrSlug }
     : { slug: idOrSlug };
   const brand = await Brand.findOne(filter);

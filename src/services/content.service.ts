@@ -1,4 +1,4 @@
-import { FilterQuery, Model, SortOrder, Types } from 'mongoose';
+import { QueryFilter, Model, SortOrder, Types } from 'mongoose';
 import { Product, IProduct } from '../models/product.model';
 import {
   Deal,
@@ -62,20 +62,22 @@ const contentCrud = <T extends object>(
   return {
     get,
 
+    // `new model(doc).save()` is what Model.create() does for a single doc; it
+    // accepts the validated request body (string ids etc.) that Mongoose casts.
     create: (input: object, actorId?: string) =>
-      model.create({ ...input, createdBy: oid(actorId), updatedBy: oid(actorId) }),
+      new model({ ...input, createdBy: oid(actorId), updatedBy: oid(actorId) }).save(),
 
     list: async (
       q: AdminListQuery,
-      extra: FilterQuery<T> = {},
+      extra: QueryFilter<T> = {},
       sort: Record<string, SortOrder> = { displayOrder: 1, createdAt: -1 }
     ): Promise<Paginated<unknown>> => {
       const { page, pageSize, skip } = pageParams(q.page, q.limit);
-      const filter: FilterQuery<T> = { ...extra };
+      const filter: QueryFilter<T> = { ...extra };
       if (typeof q.isActive === 'boolean') (filter as Record<string, unknown>).isActive = q.isActive;
       if (q.search) {
         const re = new RegExp(escapeRegex(q.search), 'i');
-        filter.$or = searchFields.map((f) => ({ [f]: re })) as FilterQuery<T>[];
+        filter.$or = searchFields.map((f) => ({ [f]: re })) as QueryFilter<T>[];
       }
       const [items, total] = await Promise.all([
         model.find(filter).sort(sort).skip(skip).limit(pageSize),
@@ -92,7 +94,7 @@ const contentCrud = <T extends object>(
     },
 
     remove: async (id: string): Promise<void> => {
-      const res = await model.deleteOne({ _id: id } as FilterQuery<T>);
+      const res = await model.deleteOne({ _id: id } as QueryFilter<T>);
       if (res.deletedCount === 0) throw notFound();
     },
 
@@ -100,7 +102,7 @@ const contentCrud = <T extends object>(
       const res = await model.bulkWrite(
         items.map((it) => ({
           updateOne: {
-            filter: { _id: new Types.ObjectId(it.id) } as FilterQuery<T>,
+            filter: { _id: new Types.ObjectId(it.id) } as QueryFilter<T>,
             update: { $set: { displayOrder: it.displayOrder } },
           },
         })) as Parameters<typeof model.bulkWrite>[0]
@@ -158,7 +160,7 @@ export const deals = contentCrud(Deal, 'Deal', ['title', 'badgeText']);
 
 export type DealStatus = 'active' | 'upcoming' | 'expired';
 
-const dealStatusFilter = (status: DealStatus, now = new Date()): FilterQuery<IDeal> => {
+const dealStatusFilter = (status: DealStatus, now = new Date()): QueryFilter<IDeal> => {
   if (status === 'upcoming') return { startsAt: { $gt: now } };
   if (status === 'expired') return { endsAt: { $lte: now } };
   return { startsAt: { $lte: now }, endsAt: { $gt: now } };
@@ -227,7 +229,7 @@ export const getLookAdmin = async (id: string) =>
 
 /** Active looks with live product cards; `fromPrice` is the cheapest item in the look. */
 export const listPublicLooks = async (layout?: ILook['layout']) => {
-  const filter: FilterQuery<ILook> = { isActive: true };
+  const filter: QueryFilter<ILook> = { isActive: true };
   if (layout) filter.layout = layout;
   const rows = await Look.find(filter)
     .sort({ displayOrder: 1, createdAt: -1 })
@@ -313,7 +315,7 @@ export const listBlogAdmin = (q: AdminListQuery & { isPublished?: boolean }) =>
     { createdAt: -1 }
   );
 
-const publishedFilter = (): FilterQuery<IBlogPost> => ({
+const publishedFilter = (): QueryFilter<IBlogPost> => ({
   isPublished: true,
   $or: [{ publishedAt: null }, { publishedAt: { $lte: new Date() } }],
 });
@@ -327,7 +329,7 @@ export const listPublicBlog = async (q: {
   limit?: number;
 }) => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit, 50);
-  const filter: FilterQuery<IBlogPost> = publishedFilter();
+  const filter: QueryFilter<IBlogPost> = publishedFilter();
   if (q.tag) filter.tag = new RegExp(`^${escapeRegex(q.tag)}$`, 'i');
   if (q.featured) filter.isFeatured = true;
   if (q.search) {

@@ -23,7 +23,7 @@ export const getOrCreateCart = async (userId: string): Promise<ICart> => {
   const cart = await Cart.findOneAndUpdate(
     { user: userId },
     { $setOnInsert: { user: userId, items: [] } },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   );
   return cart!;
 };

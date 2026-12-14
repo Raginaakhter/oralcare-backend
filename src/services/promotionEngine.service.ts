@@ -262,7 +262,9 @@ export const releasePromotionUsage = async (
   },
   session: ClientSession | null
 ): Promise<void> => {
-  const opts = { session: session ?? undefined };
+  // The updates below are aggregation pipelines (they clamp counters at 0),
+  // which Mongoose 9 only runs when `updatePipeline` is set explicitly.
+  const opts = { session: session ?? undefined, updatePipeline: true };
   for (const o of order.appliedOffers ?? []) {
     if (!o.offerId) continue;
     await Offer.updateOne(

@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import {
   PreOrderProduct,
   IPreOrderProduct,
@@ -29,7 +29,7 @@ const PRODUCT_FIELDS = 'productName slug sku thumbnail images regularPrice saleP
 
 export const listPreOrderProducts = async (q: { isOpen?: boolean; search?: string; page?: number; limit?: number }) => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IPreOrderProduct> = {};
+  const filter: QueryFilter<IPreOrderProduct> = {};
   if (q.isOpen !== undefined) filter.isOpen = q.isOpen;
   if (q.search) {
     const ids = await Product.find({ productName: new RegExp(escapeRegex(q.search), 'i') }).select('_id').limit(500);
@@ -127,7 +127,7 @@ export const createPreOrder = async (userId: string, input: CreatePreOrderInput)
       $or: [{ limit: 0 }, { $expr: { $lte: [{ $add: ['$booked', input.quantity] }, '$limit'] } }],
     },
     { $inc: { booked: input.quantity } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!claimed) {
     const left = ppDoc.limit > 0 ? Math.max(0, ppDoc.limit - ppDoc.booked) : null;
@@ -197,7 +197,7 @@ export const listPreOrders = async (q: {
   limit?: number;
 }): Promise<Paginated<IPreOrder> & { counts: Record<string, number> }> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const base: FilterQuery<IPreOrder> = {};
+  const base: QueryFilter<IPreOrder> = {};
   if (q.preOrderProduct) base.preOrderProduct = oid(q.preOrderProduct);
   if (q.search) {
     const re = new RegExp(escapeRegex(q.search), 'i');
@@ -249,7 +249,7 @@ export const updatePreOrderStatus = async (
       $set: { status: input.status },
       $push: { history: { status: input.status, note: input.note, by: oid(actorId), at: new Date() } },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!updated) throw new AppError('Pre-order changed, please retry', 409);
   if (input.status === 'cancelled') {
@@ -281,7 +281,7 @@ export const convertPreOrder = async (
   const claimed = await PreOrder.findOneAndUpdate(
     { _id: id, status: { $in: ['awaiting_stock', 'ready'] } },
     { $set: { status: 'converting' } },
-    { new: false }
+    { returnDocument: 'before' }
   );
   if (!claimed) {
     const existing = await PreOrder.findById(id);
@@ -324,7 +324,7 @@ export const convertPreOrder = async (
         $set: { status: 'converted', order: order._id, orderNumber: order.orderNumber },
         $push: { history: { status: 'converted', note: `Order ${order.orderNumber}`, by: oid(actorId), at: new Date() } },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     await notify({
       userId: claimed.customer,

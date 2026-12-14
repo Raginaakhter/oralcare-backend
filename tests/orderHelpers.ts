@@ -50,7 +50,10 @@ export const seedUser = async (role: UserRole = 'user'): Promise<TestUser> => {
   return { id: user._id.toString(), token, auth: { Authorization: `Bearer ${token}` } };
 };
 
-export const seedProduct = async (overrides: Partial<Record<keyof IProduct, unknown>> = {}): Promise<IProduct> => {
+/** Whatever Product.create() accepts for one document (deep-partial, castable values). */
+type ProductSeed = Parameters<typeof Product.create>[0];
+
+export const seedProduct = async (overrides: ProductSeed = {}): Promise<IProduct> => {
   const suffix = crypto.randomBytes(4).toString('hex');
   const category =
     (await Category.findOne()) ?? (await Category.create({ name: 'Toothbrushes', slug: `toothbrushes-${suffix}` }));

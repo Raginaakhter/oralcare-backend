@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import {
   ContactMessage,
   IContactMessage,
@@ -61,7 +61,7 @@ export const listContactMessages = async (q: {
   limit?: number;
 }): Promise<Paginated<Record<string, unknown>> & { counts: Record<string, number> }> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IContactMessage> = {};
+  const filter: QueryFilter<IContactMessage> = {};
   if (q.priority?.length) filter.priority = { $in: q.priority };
   if (q.source) filter.source = q.source;
   if (q.search) {
@@ -148,7 +148,7 @@ export const updateContactMessage = async (
     set.status = input.status;
     set.resolvedAt = input.status === 'resolved' ? new Date() : null;
   }
-  const m = await ContactMessage.findByIdAndUpdate(id, { $set: set }, { new: true });
+  const m = await ContactMessage.findByIdAndUpdate(id, { $set: set }, { returnDocument: 'after' });
   if (!m) throw new AppError('Message not found', 404);
   return m;
 };

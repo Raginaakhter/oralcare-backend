@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Banner, IBanner, BannerPlacement } from '../models/banner.model';
 import { AppError } from '../utils/AppError';
 import { bannerCache } from '../utils/cache';
@@ -12,7 +12,7 @@ import {
 const invalidate = (): void => bannerCache.invalidate();
 
 /** Banners created before placements existed have no field and count as hero. */
-const placementFilter = (placement: BannerPlacement): FilterQuery<IBanner> =>
+const placementFilter = (placement: BannerPlacement): QueryFilter<IBanner> =>
   placement === 'hero' ? { placement: { $in: ['hero', null] } } : { placement };
 
 const assertDateOrder = (
@@ -57,7 +57,7 @@ export const listBanners = async (
 }> => {
   const page = Math.max(1, Math.floor(query.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Math.floor(query.limit ?? 20)));
-  const filter: FilterQuery<IBanner> = query.placement ? placementFilter(query.placement) : {};
+  const filter: QueryFilter<IBanner> = query.placement ? placementFilter(query.placement) : {};
   if (typeof query.isActive === 'boolean') filter.isActive = query.isActive;
   if (typeof query.isPublished === 'boolean')
     filter.isPublished = query.isPublished;
@@ -134,7 +134,7 @@ export const toggleBannerStatus = async (
   const update: Record<string, unknown> = { ...status };
   if (actorId) update.updatedBy = new Types.ObjectId(actorId);
 
-  const banner = await Banner.findByIdAndUpdate(id, { $set: update }, { new: true });
+  const banner = await Banner.findByIdAndUpdate(id, { $set: update }, { returnDocument: 'after' });
   if (!banner) throw new AppError('Banner not found', 404);
   invalidate();
   return banner;
@@ -152,7 +152,7 @@ export const reorderBanners = async (input: ReorderInput): Promise<number> => {
   return res.modifiedCount ?? 0;
 };
 
-const activePublicFilter = (now = new Date()): FilterQuery<IBanner> => ({
+const activePublicFilter = (now = new Date()): QueryFilter<IBanner> => ({
   isActive: true,
   isPublished: true,
   $and: [

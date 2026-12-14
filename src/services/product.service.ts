@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Product, IProduct } from '../models/product.model';
 import { Category } from '../models/category.model';
 import { Order } from '../models/order.model';
@@ -17,7 +17,7 @@ const slugExists = async (
   slug: string,
   excludeId?: string
 ): Promise<boolean> => {
-  const q: FilterQuery<IProduct> = { slug };
+  const q: QueryFilter<IProduct> = { slug };
   if (excludeId) q._id = { $ne: new Types.ObjectId(excludeId) };
   return (await Product.exists(q)) !== null;
 };
@@ -103,7 +103,7 @@ export const listProducts = async (
 }> => {
   const page = Math.max(1, Math.floor(query.page ?? 1));
   const pageSize = Math.min(MAX_LIMIT, Math.max(1, Math.floor(query.limit ?? 20)));
-  const filter: FilterQuery<IProduct> = {};
+  const filter: QueryFilter<IProduct> = {};
 
   if (!isAdmin) {
     filter.isDeleted = false;
@@ -190,7 +190,7 @@ export const findProductByIdOrSlug = async (
   idOrSlug: string,
   isAdmin: boolean
 ): Promise<IProduct> => {
-  const filter: FilterQuery<IProduct> = isObjectIdString(idOrSlug)
+  const filter: QueryFilter<IProduct> = isObjectIdString(idOrSlug)
     ? { _id: idOrSlug }
     : { slug: idOrSlug };
 
@@ -274,7 +274,7 @@ export const restoreProduct = async (id: string): Promise<IProduct> => {
   const product = await Product.findOneAndUpdate(
     { _id: id, isDeleted: true },
     { $set: { isDeleted: false, deletedAt: null } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!product) throw new AppError('Product not found or not deleted', 404);
   return product;
@@ -362,7 +362,7 @@ export const setProductThumbnail = async (
   const product = await Product.findOneAndUpdate(
     { _id: id, isDeleted: false },
     { $set: { thumbnail } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!product) throw new AppError('Product not found', 404);
   return product;

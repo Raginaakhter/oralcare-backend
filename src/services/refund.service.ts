@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Order } from '../models/order.model';
 import { Payment } from '../models/payment.model';
 import { PaymentTransaction } from '../models/paymentTransaction.model';
@@ -46,7 +46,7 @@ const completeRefund = async (
         },
         $push: { history: { status: 'completed', note: extra.note, by: oid(actor.id), role: actor.role, at: now } },
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!r) throw new AppError('Refund already processed or not in a completable state', 409);
 
@@ -193,7 +193,7 @@ export const updateRefundStatus = async (
       $set: { status: to, ...(input.transactionRef ? { transactionRef: input.transactionRef } : {}) },
       $push: { history: { status: to, note: input.note, by: oid(actor.id), role: actor.role, at: new Date() } },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!updated) throw new AppError('Refund was modified concurrently, please retry', 409);
   return updated;
@@ -207,7 +207,7 @@ export const listRefunds = async (q: {
   limit?: number;
 }): Promise<Paginated<IRefund>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IRefund> = {};
+  const filter: QueryFilter<IRefund> = {};
   if (q.status?.length) filter.status = { $in: q.status };
   if (q.orderId) filter.order = q.orderId;
   if (q.search) filter.refundNumber = new RegExp(escapeRegex(q.search), 'i');

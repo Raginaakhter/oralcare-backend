@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Category, ICategory } from '../models/category.model';
 import { Product } from '../models/product.model';
 import { AppError } from '../utils/AppError';
@@ -7,7 +7,7 @@ import { escapeRegex } from '../utils/escapeRegex';
 import { CreateCategoryInput, UpdateCategoryInput } from '../schemas/product.schemas';
 
 const slugExists = async (slug: string, excludeId?: string): Promise<boolean> => {
-  const q: FilterQuery<ICategory> = { slug };
+  const q: QueryFilter<ICategory> = { slug };
   if (excludeId) q._id = { $ne: new Types.ObjectId(excludeId) };
   return (await Category.exists(q)) !== null;
 };
@@ -43,7 +43,7 @@ export const listCategories = async (
 }> => {
   const page = Math.max(1, Math.floor(query.page ?? 1));
   const pageSize = Math.min(200, Math.max(1, Math.floor(query.limit ?? 50)));
-  const filter: FilterQuery<ICategory> = {};
+  const filter: QueryFilter<ICategory> = {};
 
   if (!isAdmin) filter.isActive = true;
   else if (typeof query.isActive === 'boolean') filter.isActive = query.isActive;
@@ -80,7 +80,7 @@ const isObjectIdString = (s: string): boolean => /^[a-f\d]{24}$/i.test(s);
 export const findCategoryByIdOrSlug = async (
   idOrSlug: string
 ): Promise<ICategory> => {
-  const filter: FilterQuery<ICategory> = isObjectIdString(idOrSlug)
+  const filter: QueryFilter<ICategory> = isObjectIdString(idOrSlug)
     ? { _id: idOrSlug }
     : { slug: idOrSlug };
   const category = await Category.findOne(filter).populate(

@@ -147,7 +147,7 @@ export const transitionOrder = async (
   const updated = await Order.findOneAndUpdate(
     { _id: order._id, status: from },
     { $set: set },
-    { new: true, session }
+    { returnDocument: 'after', session }
   );
   if (!updated) throw new AppError('Order was modified concurrently, please retry', 409);
 
@@ -170,7 +170,7 @@ export const transitionOrder = async (
     const payment = await Payment.findOneAndUpdate(
       { order: order._id, method: 'cod', status: 'unpaid' },
       { $set: { status: 'paid', paidAt: now } },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     await PaymentTransaction.create(
       [

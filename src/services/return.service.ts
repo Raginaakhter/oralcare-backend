@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Order } from '../models/order.model';
 import { OrderReturn, IOrderReturn } from '../models/orderReturn.model';
 import {
@@ -156,7 +156,7 @@ export const cancelMyReturn = async (userId: string, id: string): Promise<IOrder
       $set: { status: 'cancelled' },
       $push: { history: { status: 'cancelled', note: 'Cancelled by customer', by: oid(userId), role: 'user', at: new Date() } },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!r) throw new AppError('Only returns awaiting review can be cancelled', 409);
   return r;
@@ -173,7 +173,7 @@ export const requestRefundForReturn = async (
       $set: { refundRequested: true, refundPreference: input },
       $push: { history: { status: 'refund_requested', note: input.note, by: oid(userId), role: 'user', at: new Date() } },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!r) throw new AppError('Return not found or not eligible for a refund request', 404);
   return r;
@@ -189,7 +189,7 @@ export const listReturns = async (q: {
   limit?: number;
 }): Promise<Paginated<IOrderReturn>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IOrderReturn> = {};
+  const filter: QueryFilter<IOrderReturn> = {};
   if (q.status?.length) filter.status = { $in: q.status };
   if (typeof q.refundRequested === 'boolean') filter.refundRequested = q.refundRequested;
   if (q.search) {
@@ -236,7 +236,7 @@ export const updateReturnStatus = async (
         $set: set,
         $push: { history: { status: to, note: input.note, by: oid(actor.id), role: actor.role, at: new Date() } },
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!res) throw new AppError('Return was modified concurrently, please retry', 409);
 

@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import {
   Expense,
   IExpense,
@@ -7,6 +7,7 @@ import {
   EXPENSE_CATEGORY_LABELS,
 } from '../models/expense.model';
 import { ENV } from '../config/env';
+import type { CreateExpenseInput } from '../schemas/admin.schemas';
 import { AppError } from '../utils/AppError';
 import { escapeRegex } from '../utils/escapeRegex';
 import { roundMoney } from '../utils/orderNumbers';
@@ -22,8 +23,8 @@ export interface ExpenseQuery {
   limit?: number;
 }
 
-const buildFilter = (q: ExpenseQuery): FilterQuery<IExpense> => {
-  const filter: FilterQuery<IExpense> = {};
+const buildFilter = (q: ExpenseQuery): QueryFilter<IExpense> => {
+  const filter: QueryFilter<IExpense> = {};
   if (q.from || q.to) filter.date = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) };
   if (q.category?.length) filter.category = { $in: q.category };
   if (q.search) {
@@ -56,8 +57,9 @@ export const getExpense = async (id: string): Promise<IExpense> => {
   return e;
 };
 
-export const createExpense = async (input: Record<string, unknown>, actorId: string): Promise<IExpense> => {
-  const e = await Expense.create({ ...input, receipt: input.receipt || undefined, createdBy: actorId, updatedBy: actorId });
+export const createExpense = async (input: CreateExpenseInput, actorId: string): Promise<IExpense> => {
+  const actor = new Types.ObjectId(actorId);
+  const e = await Expense.create({ ...input, receipt: input.receipt || undefined, createdBy: actor, updatedBy: actor });
   return getExpense(e._id.toString());
 };
 

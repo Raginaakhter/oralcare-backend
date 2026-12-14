@@ -22,7 +22,7 @@ export const nextSequence = async (key: string): Promise<number> => {
       const doc = await Counter.findOneAndUpdate(
         { _id: key },
         { $inc: { seq: 1 } },
-        { new: true, upsert: true }
+        { returnDocument: 'after', upsert: true }
       );
       if (doc) return doc.seq;
     } catch (err) {

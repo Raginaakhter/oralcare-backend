@@ -1,11 +1,14 @@
 import PDFDocument from 'pdfkit';
-import { FilterQuery, PipelineStage, Types } from 'mongoose';
+import { QueryFilter, PipelineStage, Types } from 'mongoose';
 import { Payment, IPayment } from '../models/payment.model';
 import { Order, IOrder } from '../models/order.model';
 import {
   PAYMENT_METHODS,
   PAYMENT_PROVIDERS,
+  PaymentMethod,
+  PaymentProvider,
   PaymentStatus,
+  OrderStatus,
   NON_REVENUE_STATUSES,
 } from '../config/order.config';
 import { ENV } from '../config/env';
@@ -43,12 +46,14 @@ export const listPayments = async (q: {
   limit?: number;
 }): Promise<Paginated<Record<string, unknown>>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IPayment> = {};
+  const filter: QueryFilter<IPayment> = {};
   if (q.status?.length) filter.status = { $in: q.status };
   if (q.method?.length) {
-    const methods = q.method.filter((m) => (PAYMENT_METHODS as readonly string[]).includes(m));
-    const providers = q.method.filter((m) => (PAYMENT_PROVIDERS as readonly string[]).includes(m) && !methods.includes(m));
-    const bad = q.method.filter((m) => !methods.includes(m) && !providers.includes(m));
+    const isMethod = (m: string): m is PaymentMethod => (PAYMENT_METHODS as readonly string[]).includes(m);
+    const isProvider = (m: string): m is PaymentProvider => (PAYMENT_PROVIDERS as readonly string[]).includes(m);
+    const methods = q.method.filter(isMethod);
+    const providers = q.method.filter((m): m is PaymentProvider => isProvider(m) && !isMethod(m));
+    const bad = q.method.filter((m) => !isMethod(m) && !isProvider(m));
     if (bad.length) {
       throw new AppError(`Invalid method: ${bad.join(', ')}`, 400, { allowed: [...PAYMENT_METHODS, ...PAYMENT_PROVIDERS] });
     }
@@ -194,7 +199,7 @@ export const paymentSummary = async (q: { from?: Date; to?: Date }) => {
 export const INVOICE_STATUSES = ['paid', 'unpaid', 'partial', 'void'] as const;
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number];
 
-const VOID_ORDER = NON_REVENUE_STATUSES as unknown as string[];
+const VOID_ORDER: OrderStatus[] = [...NON_REVENUE_STATUSES];
 
 const invoiceStatusOf = (o: Pick<IOrder, 'status' | 'paymentStatus'>): InvoiceStatus => {
   if (VOID_ORDER.includes(o.status) || o.paymentStatus === 'refunded') return 'void';
@@ -203,7 +208,7 @@ const invoiceStatusOf = (o: Pick<IOrder, 'status' | 'paymentStatus'>): InvoiceSt
   return 'unpaid';
 };
 
-const invoiceStatusFilter = (s: InvoiceStatus): FilterQuery<IOrder> => {
+const invoiceStatusFilter = (s: InvoiceStatus): QueryFilter<IOrder> => {
   switch (s) {
     case 'void':
       return { $or: [{ status: { $in: VOID_ORDER } }, { paymentStatus: 'refunded' }] };
@@ -262,14 +267,14 @@ export const listInvoices = async (q: {
   limit?: number;
 }) => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const base: FilterQuery<IOrder> = {};
+  const base: QueryFilter<IOrder> = {};
   if (q.from || q.to) base.placedAt = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) };
   if (q.search) {
     const s = q.search.replace(/^INV-/i, '');
     const re = new RegExp(escapeRegex(s), 'i');
     base.$and = [{ $or: [{ orderNumber: re }, { customerName: re }, { customerEmail: re }, { 'shippingAddress.phone': re }] }];
   }
-  const filter: FilterQuery<IOrder> = q.status ? { $and: [base, invoiceStatusFilter(q.status)] } : base;
+  const filter: QueryFilter<IOrder> = q.status ? { $and: [base, invoiceStatusFilter(q.status)] } : base;
 
   const [items, total, counts] = await Promise.all([
     Order.find(filter).sort({ placedAt: -1 }).skip(skip).limit(pageSize),

@@ -1,4 +1,4 @@
-import { ClientSession, FilterQuery, Types } from 'mongoose';
+import { ClientSession, QueryFilter, Types } from 'mongoose';
 import { Coupon, ICoupon } from '../models/coupon.model';
 import { Order } from '../models/order.model';
 import { AppError } from '../utils/AppError';
@@ -125,7 +125,7 @@ export const listCoupons = async (q: {
   limit?: number;
 }): Promise<Paginated<ICoupon>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<ICoupon> = {};
+  const filter: QueryFilter<ICoupon> = {};
   if (typeof q.isActive === 'boolean') filter.isActive = q.isActive;
   if (q.search) filter.code = new RegExp(escapeRegex(q.search), 'i');
   const [items, total] = await Promise.all([

@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { escapeRegex } from '../utils/escapeRegex';
 import { pageParams, paginated, Paginated } from '../utils/query';
 import { MediaAsset, IMediaAsset, MediaCategory } from '../models/mediaAsset.model';
@@ -53,7 +53,7 @@ export const listMediaAssets = async (q: {
   limit?: number;
 }): Promise<Paginated<Record<string, unknown>> & { counts: Record<string, number>; totalSize: number }> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit, 200);
-  const filter: FilterQuery<IMediaAsset> = {};
+  const filter: QueryFilter<IMediaAsset> = {};
   if (q.folder) {
     const cats = FOLDER_ALIASES[q.folder] ?? [q.folder as MediaCategory];
     if (!cats.every((c) => MEDIA_FOLDERS.includes(c))) {
@@ -72,7 +72,7 @@ export const listMediaAssets = async (q: {
   ]);
   return {
     ...paginated(
-      items.map((a) => ({ ...(a.toJSON() as Record<string, unknown>), id: a._id.toString(), folder: a.category })),
+      items.map((a) => ({ ...a.toJSON<Record<string, unknown>>(), id: a._id.toString(), folder: a.category })),
       total,
       page,
       pageSize

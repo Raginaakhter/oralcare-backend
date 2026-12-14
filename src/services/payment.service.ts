@@ -168,7 +168,7 @@ export const processGatewayResult = async (
             failureReason: undefined,
           },
         },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (!updated) return { doc: payment, outcome: 'already_processed' as const };
 
@@ -190,7 +190,7 @@ export const processGatewayResult = async (
     const updated = await Payment.findOneAndUpdate(
       { _id: payment._id, status: 'pending' },
       { $set: { status: 'failed', failedAt: now, failureReason } },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!updated) return { doc: payment, outcome: 'already_processed' as const };
     await Order.updateOne(

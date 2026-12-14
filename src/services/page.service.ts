@@ -65,7 +65,7 @@ export const savePage = async (
   const doc = await Page.findOneAndUpdate(
     { slug },
     { $set: { ...input, updatedBy: new Types.ObjectId(actorId) } },
-    { new: true, upsert: true, runValidators: true }
+    { returnDocument: 'after', upsert: true, runValidators: true }
   );
   publicCache.invalidate();
   return view(slug, doc);

@@ -338,7 +338,7 @@ async function main(): Promise<void> {
     const doc = await Category.findOneAndUpdate(
       { slug: c.slug },
       { $set: { ...c, isActive: true }, $setOnInsert: { parentCategory: null } },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
     categoryIds.set(c.slug, doc._id);
   }
@@ -349,7 +349,7 @@ async function main(): Promise<void> {
     const doc = await Brand.findOneAndUpdate(
       { slug: b.slug },
       { $set: { ...b, isActive: true } },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
     brandIds.set(b.slug, doc._id);
   }
@@ -382,7 +382,7 @@ async function main(): Promise<void> {
         ...(salePrice === undefined ? { $unset: { salePrice: 1 } } : {}),
         $setOnInsert: { stockQuantity, ...(admin ? { createdBy: admin._id } : {}) },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true, runValidators: false }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, runValidators: false }
     );
     if (salePrice !== undefined) await Product.updateOne({ sku: p.sku }, { $set: { salePrice } });
     if (existing) updated++;

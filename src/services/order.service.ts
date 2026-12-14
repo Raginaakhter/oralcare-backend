@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Order, IOrder } from '../models/order.model';
 import { OrderStatusHistory } from '../models/orderStatusHistory.model';
 import { Payment } from '../models/payment.model';
@@ -418,7 +418,7 @@ export const listMyOrders = async (
   q: { status?: OrderStatus[]; page?: number; limit?: number }
 ): Promise<Paginated<Record<string, unknown>>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit, 50);
-  const filter: FilterQuery<IOrder> = { customer: userId };
+  const filter: QueryFilter<IOrder> = { customer: userId };
   if (q.status?.length) filter.status = { $in: q.status };
   const [items, total] = await Promise.all([
     Order.find(filter).sort({ createdAt: -1 }).skip(skip).limit(pageSize),
@@ -537,7 +537,7 @@ export const requestCancellation = async (
       'cancellationRequest.status': { $ne: 'pending' },
     },
     { $set: { cancellationRequest: { status: 'pending', reason, requestedAt: new Date() } } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!updated) throw new AppError('A cancellation request is already pending', 409);
   await alertStaff('cancel_request', {

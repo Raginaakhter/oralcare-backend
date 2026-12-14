@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import {
   Offer,
   IOffer,
@@ -8,6 +8,7 @@ import {
   IFlashSale,
   liveFilter,
   ScheduleState,
+  OfferType,
 } from '../models/promotion.models';
 import { Product } from '../models/product.model';
 import { Category } from '../models/category.model';
@@ -23,7 +24,7 @@ type Body = Record<string, unknown>;
 const oid = (id: string) => new Types.ObjectId(id);
 
 /** Mongo filter for a derived schedule state. */
-const stateFilter = (state: ScheduleState | 'live' | 'ended', now = new Date()): FilterQuery<Body> => {
+const stateFilter = (state: ScheduleState | 'live' | 'ended', now = new Date()): QueryFilter<Body> => {
   switch (state) {
     case 'draft':
       return { isActive: false };
@@ -82,13 +83,13 @@ const checkOffer = (o: IOffer): void => {
 
 export const listOffers = async (q: {
   state?: ScheduleState;
-  type?: string;
+  type?: OfferType;
   search?: string;
   page?: number;
   limit?: number;
 }): Promise<Paginated<IOffer>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IOffer> = {};
+  const filter: QueryFilter<IOffer> = {};
   if (q.state) Object.assign(filter, stateFilter(q.state));
   if (q.type) filter.type = q.type;
   if (q.search) filter.title = new RegExp(escapeRegex(q.search), 'i');
@@ -208,7 +209,7 @@ const comboView = (c: ICombo | Record<string, unknown>) => {
 
 export const listCombos = async (q: { state?: ScheduleState; search?: string; page?: number; limit?: number }) => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<ICombo> = {};
+  const filter: QueryFilter<ICombo> = {};
   if (q.state) Object.assign(filter, stateFilter(q.state));
   if (q.search) filter.name = new RegExp(escapeRegex(q.search), 'i');
   const [items, total] = await Promise.all([
@@ -276,7 +277,7 @@ export const listFlashSales = async (q: {
   limit?: number;
 }): Promise<Paginated<IFlashSale>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IFlashSale> = {};
+  const filter: QueryFilter<IFlashSale> = {};
   if (q.state) Object.assign(filter, stateFilter(q.state));
   if (q.search) filter.name = new RegExp(escapeRegex(q.search), 'i');
   const [items, total] = await Promise.all([

@@ -173,8 +173,8 @@ async function main(): Promise<void> {
 
   // Banners (hero + promo)
   const banners = [
-    ...HERO.map((b, i) => ({ ...b, placement: 'hero', displayOrder: i, textAlignment: 'left' })),
-    ...PROMOS.map((b, i) => ({ ...b, placement: 'promo', displayOrder: i, textAlignment: 'left' })),
+    ...HERO.map((b, i) => ({ ...b, placement: 'hero' as const, displayOrder: i, textAlignment: 'left' as const })),
+    ...PROMOS.map((b, i) => ({ ...b, placement: 'promo' as const, displayOrder: i, textAlignment: 'left' as const })),
   ];
   for (const { image, ...b } of banners) {
     await Banner.findOneAndUpdate(

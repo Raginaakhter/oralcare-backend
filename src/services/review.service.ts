@@ -1,7 +1,8 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { Review, IReview, ReviewStatus } from '../models/review.model';
 import { Product } from '../models/product.model';
 import { Order } from '../models/order.model';
+import type { OrderStatus } from '../config/order.config';
 import { User } from '../models/user.model';
 import { AppError } from '../utils/AppError';
 import { alertStaff } from './staffAlert.service';
@@ -14,7 +15,7 @@ import type {
 } from '../schemas/content.schemas';
 
 /** Orders in these states mean the customer actually received the product. */
-const RECEIVED_STATUSES = ['delivered', 'returned', 'refunded'];
+const RECEIVED_STATUSES: OrderStatus[] = ['delivered', 'returned', 'refunded'];
 
 const PUBLIC_FIELDS = '-moderatedBy -user';
 
@@ -48,7 +49,7 @@ export const recomputeProductRating = async (productId: Types.ObjectId | string)
   );
 };
 
-const ratingSummary = async (match: FilterQuery<IReview>) => {
+const ratingSummary = async (match: QueryFilter<IReview>) => {
   const rows = await Review.aggregate<{ _id: number; count: number }>([
     { $match: match },
     { $group: { _id: '$rating', count: { $sum: 1 } } },
@@ -120,8 +121,8 @@ export const listProductReviews = async (
 ) => {
   const productId = await findPublicProductId(productIdOrSlug);
   const { page, pageSize, skip } = pageParams(q.page, q.limit, 50);
-  const base: FilterQuery<IReview> = { product: productId, status: 'approved' };
-  const filter: FilterQuery<IReview> = { ...base };
+  const base: QueryFilter<IReview> = { product: productId, status: 'approved' };
+  const filter: QueryFilter<IReview> = { ...base };
   if (q.rating) filter.rating = q.rating;
   const sorts: Record<string, Record<string, 1 | -1>> = {
     newest: { createdAt: -1 },
@@ -221,7 +222,7 @@ export const listReviewsAdmin = async (q: {
   limit?: number;
 }): Promise<Paginated<IReview>> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit);
-  const filter: FilterQuery<IReview> = {};
+  const filter: QueryFilter<IReview> = {};
   if (q.status?.length) filter.status = { $in: q.status };
   if (q.product) filter.product = new Types.ObjectId(q.product);
   if (q.rating) filter.rating = q.rating;

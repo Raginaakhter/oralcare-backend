@@ -132,7 +132,7 @@ export const listBroadcasts = async (q: { page?: number; limit?: number }): Prom
   const openedBy = new Map(opened.map((o) => [o._id, o.n]));
   return paginated(
     items.map((b) => ({
-      ...(b.toJSON() as Record<string, unknown>),
+      ...b.toJSON<Record<string, unknown>>(),
       // Email opens are not tracked.
       opened: b.channel === 'push' ? openedBy.get(b._id.toString()) ?? 0 : null,
     })),
@@ -169,7 +169,7 @@ export const updateRecipient = async (id: string, input: Record<string, unknown>
     const r = await NotificationRecipient.findByIdAndUpdate(
       id,
       { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!r) throw new AppError('Recipient not found', 404);
     return r;

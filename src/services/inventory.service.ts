@@ -31,7 +31,7 @@ export const adjustStock = async (
   const updated = await Product.findOneAndUpdate(
     filter,
     { $inc: { stockQuantity: change } },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   if (!updated) {
@@ -207,7 +207,7 @@ export const reserveStock = async (
             },
           },
           { $inc: { 'variations.$.stockQuantity': -line.quantity } },
-          { new: true, session: ctx.session }
+          { returnDocument: 'after', session: ctx.session }
         );
         newQuantity = updated?.variations.find(
           (v) => v._id?.toString() === line.variationId?.toString()
@@ -216,7 +216,7 @@ export const reserveStock = async (
         const updated = await Product.findOneAndUpdate(
           { _id: line.product, isDeleted: false, stockQuantity: { $gte: line.quantity } },
           { $inc: { stockQuantity: -line.quantity } },
-          { new: true, session: ctx.session }
+          { returnDocument: 'after', session: ctx.session }
         );
         newQuantity = updated?.stockQuantity;
       }
@@ -269,7 +269,7 @@ export const releaseStock = async (
       const updated = await Product.findOneAndUpdate(
         { _id: line.product, 'variations._id': line.variationId },
         { $inc: { 'variations.$.stockQuantity': line.quantity } },
-        { new: true, session: ctx.session }
+        { returnDocument: 'after', session: ctx.session }
       );
       newQuantity = updated?.variations.find(
         (v) => v._id?.toString() === line.variationId?.toString()
@@ -278,7 +278,7 @@ export const releaseStock = async (
       const updated = await Product.findOneAndUpdate(
         { _id: line.product },
         { $inc: { stockQuantity: line.quantity } },
-        { new: true, session: ctx.session }
+        { returnDocument: 'after', session: ctx.session }
       );
       newQuantity = updated?.stockQuantity;
     }

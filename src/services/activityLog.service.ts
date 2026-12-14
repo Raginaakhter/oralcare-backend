@@ -1,4 +1,4 @@
-import { FilterQuery, Types } from 'mongoose';
+import { QueryFilter, Types } from 'mongoose';
 import { ActivityLog, IActivityLog, ActivityArea } from '../models/activityLog.model';
 import { User } from '../models/user.model';
 import { CUSTOMER_ROLE } from '../config/permissions.config';
@@ -55,7 +55,7 @@ export const listActivity = async (q: {
   limit?: number;
 }): Promise<Paginated<IActivityLog> & { areas: Record<string, number> }> => {
   const { page, pageSize, skip } = pageParams(q.page, q.limit, 200);
-  const filter: FilterQuery<IActivityLog> = {};
+  const filter: QueryFilter<IActivityLog> = {};
   if (q.actor) filter.actor = new Types.ObjectId(q.actor);
   if (q.area?.length) filter.area = { $in: q.area };
   if (q.from || q.to) filter.createdAt = { ...(q.from ? { $gte: q.from } : {}), ...(q.to ? { $lte: q.to } : {}) };

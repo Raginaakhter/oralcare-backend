@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { FilterQuery } from 'mongoose';
+import { QueryFilter } from 'mongoose';
 import {
   NewsletterSubscriber,
   INewsletterSubscriber,
@@ -77,7 +77,7 @@ export const unsubscribeByToken = async (token: string): Promise<INewsletterSubs
   const subscriber = await NewsletterSubscriber.findOneAndUpdate(
     { unsubscribeTokenHash: hashToken(token) },
     { $set: { status: 'unsubscribed', unsubscribedAt: new Date() } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!subscriber) throw new AppError('This unsubscribe link is invalid or has expired', 404);
   return subscriber;
@@ -86,7 +86,7 @@ export const unsubscribeByToken = async (token: string): Promise<INewsletterSubs
 // ---- Admin ----
 
 const listFilter = (q: { status?: SubscriberStatus; search?: string }) => {
-  const filter: FilterQuery<INewsletterSubscriber> = {};
+  const filter: QueryFilter<INewsletterSubscriber> = {};
   if (q.status) filter.status = q.status;
   if (q.search) {
     const re = new RegExp(escapeRegex(q.search), 'i');

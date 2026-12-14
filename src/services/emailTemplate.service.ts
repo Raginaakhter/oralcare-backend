@@ -115,7 +115,7 @@ export const saveTemplate = async (
         updatedBy: actorId ? new Types.ObjectId(actorId) : null,
       },
     },
-    { new: true, upsert: true }
+    { returnDocument: 'after', upsert: true }
   ).lean();
   cache.invalidate(key);
   return view(key, doc);

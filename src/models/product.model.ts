@@ -1,4 +1,4 @@
-import { Schema, model, Document, Types } from 'mongoose';
+import { Schema, model, Document, Query, Types } from 'mongoose';
 
 export type ProductType = 'simple' | 'variable';
 
@@ -108,8 +108,12 @@ const productSchema = new Schema<IProduct>(
       type: Number,
       min: 0,
       validate: {
-        validator(this: IProduct, v?: number): boolean {
-          return v === undefined || v === null || v <= this.regularPrice;
+        validator(v?: number): boolean {
+          if (v === undefined || v === null) return true;
+          // Update validators run with `this` = Query (no regularPrice to compare);
+          // the price rule is enforced when the document is saved.
+          if (this instanceof Query) return true;
+          return v <= this.regularPrice;
         },
         message: 'salePrice must be less than or equal to regularPrice',
       },

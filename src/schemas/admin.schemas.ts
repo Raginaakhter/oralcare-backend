@@ -60,6 +60,7 @@ export const updateExpenseSchema = z
     receipt: z.union([z.literal(''), imageRef]).nullable().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be provided' });
+export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;
 
 // ---- Pages & FAQ ----
 export const pageSlugRegex = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

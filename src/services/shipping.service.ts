@@ -126,7 +126,7 @@ export const assignCourier = async (
     const order = await Order.findOneAndUpdate(
       { _id: orderId, status: { $in: COURIER_ASSIGNABLE } },
       { $set: { courier } },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!order) throw new AppError('Order status changed, please retry', 409);
 
@@ -155,7 +155,7 @@ export const assignCourier = async (
           },
         },
       },
-      { new: true, upsert: true, session }
+      { returnDocument: 'after', upsert: true, session }
     );
     return { order, shipment: shipment! };
   });
@@ -195,7 +195,7 @@ export const updateTracking = async (
           },
         },
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!shipment) throw new AppError('Shipment not found', 404);
     return { order, shipment };
@@ -226,7 +226,7 @@ export const addShipmentEvent = async (
           },
         },
       },
-      { new: true, session }
+      { returnDocument: 'after', session }
     );
     if (!shipment) throw new AppError('No shipment for this order — assign a courier first', 404);
 
@@ -244,7 +244,7 @@ export const addShipmentEvent = async (
       const stamped = await Order.findOneAndUpdate(
         { _id: order._id, shippedAt: null },
         { $set: { shippedAt: new Date() } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       );
       if (stamped) {
         order = stamped;

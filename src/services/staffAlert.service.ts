@@ -177,7 +177,7 @@ export const markAdminNotificationRead = async (userId: string, id: string) => {
   const n = await AdminNotification.findByIdAndUpdate(
     id,
     { $addToSet: { readBy: new Types.ObjectId(userId) } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!n) throw new AppError('Notification not found', 404);
   return toView(n, userId);
@@ -225,7 +225,7 @@ export const sendDailySummaryIfDue = async (now = new Date()): Promise<boolean> 
     const claimed = await Setting.findOneAndUpdate(
       { key: 'job:daily_summary', 'value.lastDate': { $ne: date } },
       { $set: { 'value.lastDate': date } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     if (!claimed) return false;
   } catch (err) {

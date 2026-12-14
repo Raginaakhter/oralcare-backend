@@ -1,4 +1,4 @@
-import { FilterQuery, PipelineStage, Types } from 'mongoose';
+import { QueryFilter, PipelineStage, Types } from 'mongoose';
 import { Order, IOrder } from '../models/order.model';
 import { Payment } from '../models/payment.model';
 import { Refund } from '../models/refund.model';
@@ -57,9 +57,9 @@ const SORTS: Record<string, Record<string, 1 | -1>> = {
   status: { status: 1, createdAt: -1 },
 };
 
-const buildFilter = (q: AdminOrderQuery): FilterQuery<IOrder> => {
-  const f: FilterQuery<IOrder> = {};
-  const and: FilterQuery<IOrder>[] = [];
+const buildFilter = (q: AdminOrderQuery): QueryFilter<IOrder> => {
+  const f: QueryFilter<IOrder> = {};
+  const and: QueryFilter<IOrder>[] = [];
   const re = (s: string) => new RegExp(escapeRegex(s), 'i');
 
   if (q.search) {
@@ -338,7 +338,7 @@ export const addOrderNote = async (
         },
       },
     },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!order) throw new AppError('Order not found', 404);
   if (input.visibility === 'customer') {
